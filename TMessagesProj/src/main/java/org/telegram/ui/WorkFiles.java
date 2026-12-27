@@ -12,6 +12,7 @@ import org.telegram.ui.ActionBar.AlertDialog;
 final class WorkFiles {
     private static final int PICK = 14301, SAVE = 14302;
     private String pending;
+    private int parts;
     private long peer;
 
     void show(ChatActivity parent, long dialog) {
@@ -29,7 +30,7 @@ final class WorkFiles {
                 return;
             }
             String[] names=new String[rows.length()+1];
-            names[0]="Send a file or image (up to 8 MB)";
+            names[0]="Send a file or image (up to 128 MB)";
             for(int i=0;i<rows.length();i++) names[i+1]=rows.optJSONObject(i).optString("name");
             parent.showDialog(new AlertDialog.Builder(parent.getContext()).setTitle("Shared files")
                 .setItems(names,(d,i)->{
@@ -39,6 +40,7 @@ final class WorkFiles {
                     if(i!=0) {
                         JSONObject item=rows.optJSONObject(i-1);
                         pending=item.optString("id");
+                        parts=item.optInt("parts");
                         intent.putExtra(Intent.EXTRA_TITLE,item.optString("name"));
                     }
                     parent.startActivityForResult(intent,i==0?PICK:SAVE);
@@ -49,9 +51,10 @@ final class WorkFiles {
     boolean result(ChatActivity parent,int code,int status,Intent data) {
         if(code!=PICK && code!=SAVE) return false;
         if(status==Activity.RESULT_OK && data!=null && data.getData()!=null && (code==PICK || pending!=null)) {
-            EnterpriseConnection.transfer(parent.getCurrentAccount(),peer,data.getData(),code==PICK?null:pending,ok->{
+            Toast.makeText(parent.getContext(),code==PICK?"Uploading file…":"Saving file…",Toast.LENGTH_SHORT).show();
+            EnterpriseConnection.transfer(parent.getCurrentAccount(),peer,data.getData(),code==PICK?null:pending,parts,ok->{
                 if(parent.getContext()!=null) Toast.makeText(parent.getContext(),
-                    ok?(code==PICK?"File sent":"File saved"):"Transfer failed. Check your connection and the 8 MB limit.",
+                    ok?(code==PICK?"File sent":"File saved"):"Transfer failed. Check your connection and the 128 MB limit.",
                     Toast.LENGTH_SHORT).show();
             });
         }

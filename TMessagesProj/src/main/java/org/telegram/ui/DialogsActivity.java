@@ -10526,6 +10526,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             permissons.add(Manifest.permission.POST_NOTIFICATIONS);
         }
+        if (getUserConfig().enterprise) {
+            if (!permissons.isEmpty()) activity.requestPermissions(permissons.toArray(new String[0]),1);
+            askingForPermissions=false;
+            return;
+        }
         if (getUserConfig().syncContacts && askAboutContacts && activity.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             if (alert) {
                 AlertDialog.Builder builder = AlertsCreator.createContactsPermissionDialog(activity, param -> {

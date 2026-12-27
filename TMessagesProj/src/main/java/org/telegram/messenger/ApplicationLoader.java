@@ -249,6 +249,8 @@ public class ApplicationLoader extends Application {
 
         SharedConfig.loadConfig();
         SharedPrefsHelper.init(applicationContext);
+        UserConfig.getInstance(0).loadConfig();
+        org.telegram.tgnet.EnterpriseConnection.restore();
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) { //TODO improve account
             UserConfig.getInstance(a).loadConfig();
             MessagesController.getInstance(a);
@@ -304,6 +306,7 @@ public class ApplicationLoader extends Application {
             return;
         }
 
+        try { WorkPush.initialize(this,null); } catch(Exception ignored) {}
         // AndroidUtilities must be initialized before FileLog
         final String helloWorld = AndroidUtilities.getHelloWorld();
 

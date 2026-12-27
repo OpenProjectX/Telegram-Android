@@ -33,10 +33,14 @@ public final class WorkSyncService extends Service {
         }
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,LaunchActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        startForeground(78133,new NotificationCompat.Builder(this,CHANNEL)
+        try {
+            startForeground(78133,new NotificationCompat.Builder(this,CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle("Work messages").setContentText("Listening for new messages")
             .setContentIntent(open).setOngoing(true).setSilent(true).build());
+        } catch (IllegalStateException | SecurityException unavailable) {
+            stopSelf(startId);
+        }
         return START_NOT_STICKY;
     }
     @Override public void onTimeout(int startId,int fgsType) { stopSelf(); }

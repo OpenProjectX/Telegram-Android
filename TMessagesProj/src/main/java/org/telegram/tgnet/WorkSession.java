@@ -13,7 +13,19 @@ final class WorkSession {
     private final byte[] key;
     private final long keyId, salt, session;
     private long requestId, responseId;
-    private int sequence = 1, responseSeq = -1;
+    private int sequence, reserved, responseSeq = -1;
+
+    // Commit a high-water mark before using a block. Gaps are legal after a crash.
+    private void reserve() throws IOException {
+        android.content.SharedPreferences prefs = org.telegram.messenger.ApplicationLoader.applicationContext
+            .getSharedPreferences("work-sequence", android.content.Context.MODE_PRIVATE);
+        String id = Long.toHexString(keyId);
+        int start = prefs.getInt(id,1);
+        if (start < 1 || start > Integer.MAX_VALUE-8192 ||
+                !prefs.edit().clear().putInt(id,start+8192).commit()) throw new IOException();
+        sequence=start;
+        reserved=start+8192;
+    }
 
     WorkSession(JSONObject device) throws Exception {
         String hex = device.getString("auth_key");
@@ -23,6 +35,8 @@ final class WorkSession {
         salt = device.getLong("salt");
         session = device.getLong("session_id");
     }
+
+    long id() { return session; }
 
     private static ByteBuffer buffer(byte[] bytes) {
         return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
@@ -45,6 +59,7 @@ final class WorkSession {
     }
 
     byte[] encode(byte[] rpc) throws Exception {
+        if (sequence>=reserved) reserve();
         long now = System.currentTimeMillis();
         requestId = Math.max(requestId + 4, (now / 1000 << 32) | ((now % 1000 << 32) / 1000 & ~3L) | 4);
         byte[] body = new byte[(32 + rpc.length + 12 + 15) & ~15];

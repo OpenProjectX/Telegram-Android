@@ -73,6 +73,8 @@ jobs:
           grep -F "package: name='org.openprojectx.messenger'" manifest.txt
           grep -F "native-code: 'arm64-v8a'" manifest.txt
           if grep -E 'application-debuggable|application-testOnly' manifest.txt; then exit 1; fi
+          if grep -E 'android.permission.(READ_CONTACTS|WRITE_CONTACTS|GET_ACCOUNTS)' manifest.txt; then exit 1; fi
+          grep -F 'android.permission.POST_NOTIFICATIONS' manifest.txt
           if apksigner verify unsigned.apk 2>/dev/null; then exit 1; fi
           zipalign -c -P 16 4 unsigned.apk
       - name: Sign and verify release certificate
@@ -119,5 +121,5 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)" = "$GITHUB_SHA"
           gh release create "openprojectx-$GITHUB_RUN_NUMBER" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "OpenProjectX Android build $GITHUB_RUN_NUMBER" \
-            --notes "ARM64 Android fork with a separate private workspace. Source commit $GITHUB_SHA." \
+            --notes "Enterprise-only ARM64 client. Sign in to your work server once after upgrading from an in-memory build. Includes remembered LDAP sessions, offline text recovery, and resumable uploads up to 128 MiB. Source commit $GITHUB_SHA." \
             OpenProjectX-arm64-v8a.apk SHA256SUMS

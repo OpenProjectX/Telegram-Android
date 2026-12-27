@@ -9017,6 +9017,7 @@ public class MessageObject {
             return;
         }
         boolean hasUrls = applyEntities();
+        messageText = WorkThumbnail.format(this, messageText);
         boolean noforwards = messageOwner != null && messageOwner.noforwards;
         if (!noforwards) {
             final long dialogId = getDialogId();

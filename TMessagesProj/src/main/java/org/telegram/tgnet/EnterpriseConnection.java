@@ -31,7 +31,8 @@ public final class EnterpriseConnection {
     private final WorkSession wire;
     private boolean files;
     private volatile boolean allowGroups;
-    private static final ExecutorService transfers = Executors.newFixedThreadPool(2);
+    private final WorkUploads uploads;
+    static final ExecutorService transfers = Executors.newFixedThreadPool(2);
     private static final ExecutorService listener = Executors.newSingleThreadExecutor();
 
     private EnterpriseConnection(int slot, String server, String bearer, long deadline, WorkSession session) {
@@ -40,11 +41,79 @@ public final class EnterpriseConnection {
         origin = server;
         token = bearer;
         expires = deadline;
+        uploads = new WorkUploads(this,session.id());
     }
 
     public static String serverFor(int slot) {
         EnterpriseConnection connection = active;
         return connection != null && connection.account == slot ? connection.origin : null;
+    }
+
+    private static TLRPC.TL_user identity(long id, String name) {
+        TLRPC.TL_user user = new TLRPC.TL_user();
+        user.flags = 3 | (1 << 10);
+        user.self = true;
+        user.id = id;
+        user.first_name = name;
+        user.phone = "";
+        return user;
+    }
+
+    public static void restore() {
+        if (active!=null) return;
+        if (android.os.Build.VERSION.SDK_INT>=28 && !android.app.Application.getProcessName()
+                .equals(ApplicationLoader.applicationContext.getPackageName())) return;
+        try {
+            JSONObject record=WorkVault.load();
+            JSONObject device=record.getJSONObject("device");
+            int slot=record.getInt("slot");
+            long expires=device.getLong("expires_at")*1000L;
+            if (expires<=System.currentTimeMillis()) {
+                WorkVault.clear();
+                return;
+            }
+            EnterpriseConnection c=new EnterpriseConnection(slot,record.getString("origin"),
+                device.getString("api_token"),expires,new WorkSession(device));
+            if (!WorkVault.ownsStorage(c.wire.id())) return;
+            c.files=record.getBoolean("files");
+            TLRPC.TL_user user=identity(device.getLong("user_id"),device.getString("display_name"));
+            UserConfig config=UserConfig.getInstance(slot);
+            config.loadConfig();
+            config.enterprise=true;
+            config.syncContacts=false;
+            config.setCurrentUser(user);
+            UserConfig.selectedAccount=slot;
+            active=c;
+            AndroidUtilities.runOnUIThread(()->{
+                if (active!=c) return;
+                c.start();
+                MessagesController.getInstance(slot).loadDialogs(0,0,50,false);
+            });
+        } catch (Exception unavailable) {
+            // No enrollment, locked keystore or invalid ciphertext. Never fall back to a personal account.
+        }
+    }
+
+    public static boolean recover() {
+        EnterpriseConnection c=active;
+        if (c==null) return false;
+        if (System.currentTimeMillis()>=c.expires) {
+            AndroidUtilities.runOnUIThread(c::expire);
+            return false;
+        }
+        Utilities.stageQueue.postRunnable(()->{
+            if (active==c) MessagesController.getInstance(c.account).getDifference();
+        });
+        return true;
+    }
+
+    private void start() {
+        org.telegram.messenger.WorkRecovery.schedule(true);
+        if (files) uploads.resume();
+        registerPush();
+        work(account,new JSONObject(Collections.singletonMap("op","capabilities")), policy ->
+            allowGroups = policy != null && policy.optBoolean("create_groups"));
+        AndroidUtilities.runOnUIThread(this::poll, 1000);
     }
 
     public static String login(LaunchActivity parent, String origin, String token, long id, String name, long expires, org.json.JSONObject device, boolean files) {
@@ -70,19 +139,27 @@ public final class EnterpriseConnection {
             return "This server does not support the required MTProto layer.";
         }
         connection.files = files;
+        try {
+            WorkVault.create(new JSONObject().put("device", device).put("origin", origin)
+                .put("slot",slot).put("files",files));
+        } catch (Exception failure) {
+            io.execute(()->{
+                try { connection.post("/v1/logout", new byte[]{123,125}); } catch(Exception ignored) {}
+            });
+            return "Unable to save the work account securely. Unlock this device and try again.";
+        }
         active = connection;
         config.enterprise = true;
         ConnectionsManager.getInstance(slot).checkConnection();
-        TLRPC.TL_user user = new TLRPC.TL_user();
-        user.flags = 3 | (1 << 10);
-        user.self = true;
-        user.id = id;
-        user.first_name = name;
-        user.phone = "";
+        TLRPC.TL_user user = identity(id,name);
         MessagesController controller = MessagesController.getInstance(slot);
         controller.cleanup();
         MessagesStorage storage = MessagesStorage.getInstance(slot);
         storage.cleanup(true);
+        // A kill while switching employees must never restore against the previous cache.
+        storage.getStorageQueue().postRunnable(()->{
+            if (connection.live()) WorkVault.ready(connection.wire.id());
+        });
         // Offsets can outlive the in-memory credential across process restarts.
         for (int folder = 0; folder <= 1; folder++) {
             config.setDialogsLoadOffset(folder, 0, 0, 0, 0, 0, 0);
@@ -94,13 +171,12 @@ public final class EnterpriseConnection {
         config.saveConfig(true);
         storage.putUsersAndChats(Collections.singletonList(user), null, true, true);
         controller.putUser(user, false);
-        work(slot,new JSONObject(java.util.Collections.singletonMap("op","capabilities")), policy ->
-            connection.allowGroups = policy != null && policy.optBoolean("create_groups"));
+        connection.start();
         parent.switchToAccount(slot, true);
         org.telegram.messenger.WorkSyncService.start(parent);
         controller.loadDialogs(0, 0, 50, false);
         ContactsController.getInstance(slot).loadContacts(false, 0);
-        AndroidUtilities.runOnUIThread(connection::poll, 4000);
+
         return null;
     }
 
@@ -140,6 +216,10 @@ public final class EnterpriseConnection {
         EnterpriseConnection connection = active;
         if (connection == null || connection.account != slot) return;
         active = null;
+        WorkVault.clear();
+        connection.uploads.clear();
+        org.telegram.messenger.WorkThumbnail.clear();
+        org.telegram.messenger.WorkRecovery.schedule(false);
         org.telegram.messenger.WorkSyncService.stop(ApplicationLoader.applicationContext);
         AndroidUtilities.runOnUIThread(() -> ConnectionsManager.getInstance(slot).checkConnection(), 100);
         io.execute(() -> {
@@ -148,7 +228,9 @@ public final class EnterpriseConnection {
         });
     }
 
-    private byte[] post(String path, byte[] request) throws Exception {
+    boolean live() {return active==this && System.currentTimeMillis()<expires;}
+
+    byte[] post(String path, byte[] request) throws Exception {
         HttpsURLConnection h = (HttpsURLConnection) new URL(origin + path).openConnection();
         try {
             h.setInstanceFollowRedirects(false);
@@ -156,14 +238,16 @@ public final class EnterpriseConnection {
             h.setConnectTimeout(6000);
             h.setReadTimeout(12000);
             h.setDoOutput(request != null);
-            if (!path.equals("/api")) h.setRequestProperty("Authorization", "Bearer " + token);
+            if (!path.equals("/api") && !path.equals("/v1/config")) h.setRequestProperty("Authorization", "Bearer " + token);
             h.setRequestProperty("Content-Type", path.equals("/v1/logout") ? "application/json" : "application/octet-stream");
             if (request != null) {
                 h.setFixedLengthStreamingMode(request.length);
                 try (OutputStream output = h.getOutputStream()) { output.write(request); }
             }
             int code = h.getResponseCode();
-            if (code == 401 && !path.startsWith("/v1/files")) AndroidUtilities.runOnUIThread(this::expire);
+            if (code == 401 && path.equals("/v1/rpc")) AndroidUtilities.runOnUIThread(this::expire);
+            if (code >= 400 && code < 500 && code != 408 && code != 429 && code != 401)
+                throw new IllegalArgumentException();
             if (code != 200) throw new java.io.IOException();
             try (InputStream input = h.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[8192];
@@ -187,47 +271,82 @@ public final class EnterpriseConnection {
         return c!=null && c.account==slot && c.files;
     }
 
-    public static void transfer(int slot,long peer,android.net.Uri uri,String file,Consumer<Boolean> done) {
+    private boolean pushPending;
+    public static void registerPush() {
+        EnterpriseConnection c=active;
+        if (c==null || !"https://tg.openprojectx.org".equalsIgnoreCase(c.origin)
+                || !"org.openprojectx.messenger".equals(ApplicationLoader.applicationContext.getPackageName())) return;
+        if(c.pushPending) return;
+        c.pushPending=true;
+        transfers.execute(()->{
+            try {
+                if(!c.live()) return;
+                android.content.Context context=ApplicationLoader.applicationContext;
+                com.google.firebase.FirebaseApp firebase;
+                try { firebase=com.google.firebase.FirebaseApp.getInstance(); }
+                catch(IllegalStateException missing) {
+                    // Only the deployment above may supply public Android SDK configuration.
+                    JSONObject config=new JSONObject(new String(c.post("/v1/config",null),"UTF-8")).getJSONObject("firebase");
+                    org.telegram.messenger.WorkPush.initialize(context,config);
+                    firebase=com.google.firebase.FirebaseApp.getInstance();
+                }
+                if(!"openprojectx-messenger".equals(firebase.getOptions().getProjectId())) throw new IllegalStateException();
+                String token=com.google.android.gms.tasks.Tasks.await(
+                    com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken(),30,java.util.concurrent.TimeUnit.SECONDS);
+                if(!c.live()) return;
+                JSONObject q=new JSONObject().put("op","push").put("token",token);
+                work(c.account,q,result->c.pushResult(result!=null && result.optBoolean("ok")));
+            } catch(Exception failure) {
+                AndroidUtilities.runOnUIThread(()->c.pushResult(false));
+            }
+        });
+    }
+
+    private void pushResult(boolean ok) {
+        pushPending=false;
+        if(!ok && live()) AndroidUtilities.runOnUIThread(()->{ if(live()) registerPush(); },300000);
+    }
+
+    void sendFile(JSONObject request) throws Exception {
+        io.submit(()->{
+            if (!live()) throw new IllegalStateException();
+            call(request);
+            Utilities.stageQueue.postRunnable(()->{ if(live()) MessagesController.getInstance(account).getDifference(); });
+            return true;
+        }).get();
+    }
+
+    public static void transfer(int slot,long peer,android.net.Uri uri,String file,int parts,Consumer<Boolean> done) {
         EnterpriseConnection c=active;
         if(c==null || c.account!=slot || !c.files) return;
+        if(file==null) {
+            c.uploads.enqueue(peer,uri,done);
+            return;
+        }
         transfers.execute(() -> {
-            if(active!=c) return;
+            if(!c.live()) return;
             boolean ok=false;
             try {
-                if(!"content".equals(uri.getScheme())) throw new java.io.IOException();
+                if(!"content".equals(uri.getScheme()) || !file.matches("[a-f0-9]{48}") || parts<0 || parts>128)
+                    throw new IllegalArgumentException();
                 android.content.ContentResolver resolver=ApplicationLoader.applicationContext.getContentResolver();
-                if(file==null) {
-                    String name="attachment";
-                    String column=android.provider.OpenableColumns.DISPLAY_NAME;
-                    try(android.database.Cursor cursor=resolver.query(uri,new String[]{column},null,null,null)) {
-                        if(cursor!=null && cursor.moveToFirst() && !cursor.isNull(0)) name=cursor.getString(0);
-                    }
-                    ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-                    try(InputStream stream=resolver.openInputStream(uri)) {
-                        byte[] chunk=new byte[16384];
-                        int n;
-                        while((n=stream.read(chunk))!=-1) {
-                            if(bytes.size()+n>8388608) throw new java.io.IOException();
-                            bytes.write(chunk,0,n);
+                try(OutputStream stream=resolver.openOutputStream(uri,"wt")) {
+                    for(int i=0;i<Math.max(1,parts);i++) {
+                        String path="/v1/files/"+file+(parts==0?"":"?part="+i);
+                        for(int retry=0;;retry++) {
+                            if(!c.live()) return;
+                            byte[] data;
+                            try { data=c.post(path,null); }
+                            catch(java.io.IOException failure) {
+                                if(retry>=3) throw failure;
+                                Thread.sleep(1000L<<retry);
+                                continue;
+                            }
+                            if(!c.live()) return;
+                            stream.write(data);
+                            break;
                         }
                     }
-                    if(bytes.size()==0 || active!=c) throw new java.io.IOException();
-                    byte[] reply=c.post("/v1/files?name="+android.net.Uri.encode(name),bytes.toByteArray());
-                    String id=new JSONObject(new String(reply,java.nio.charset.StandardCharsets.UTF_8)).getString("file_id");
-                    JSONObject send=new JSONObject().put("op","send").put("peer",peer)
-                        .put("random_id",Utilities.random.nextLong()).put("file_id",id).put("body","📎 "+name);
-                    work(slot,send,result->{
-                        done.accept(result!=null);
-                        if(result!=null) Utilities.stageQueue.postRunnable(()-> {
-                            if(active==c) MessagesController.getInstance(slot).getDifference();
-                        });
-                    });
-                    return;
-                } else {
-                    if(!file.matches("[a-f0-9]{48}")) throw new java.io.IOException();
-                    byte[] data=c.post("/v1/files/"+file,null);
-                    if(active!=c) return;
-                    try(OutputStream stream=resolver.openOutputStream(uri,"wt")) { stream.write(data); }
                 }
                 ok=true;
             } catch(Exception ignored) { }
@@ -236,12 +355,39 @@ public final class EnterpriseConnection {
         });
     }
 
+    public static void preview(int slot,long peer,int message,Consumer<android.graphics.Bitmap> done) {
+        EnterpriseConnection c=active;
+        if(c==null || c.account!=slot || !c.files) return;
+        try {
+            JSONObject q=new JSONObject().put("op","preview").put("peer",peer).put("message",message);
+            work(slot,q,result->{
+                String id=result==null?"":result.optString("file");
+                if(!id.matches("[a-f0-9]{48}")) return;
+                transfers.execute(()->{
+                    if(!c.live()) return;
+                    try {
+                        byte[] data=c.post("/v1/files/"+id+"?preview=true",null);
+                        if(data.length>131072) return;
+                        android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();
+                        opts.inJustDecodeBounds=true;
+                        android.graphics.BitmapFactory.decodeByteArray(data,0,data.length,opts);
+                        if(opts.outWidth<=0 || opts.outHeight<=0 || opts.outWidth>512 || opts.outHeight>512) return;
+                        android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(data,0,data.length);
+                        AndroidUtilities.runOnUIThread(()->{ if(c.live() && bitmap!=null) done.accept(bitmap); });
+                    } catch(Exception ignored) {}
+                });
+            });
+        } catch(Exception ignored) {}
+    }
+
     private JSONObject call(JSONObject data) throws Exception {
         SerializedData out = new SerializedData();
         out.writeInt32(0x70b9dc01);
         out.writeString(data.toString());
         SerializedData result = new SerializedData(wire.decode(post("/api", wire.encode(out.toByteArray()))));
-        if (result.readInt32(true) != TLRPC.TL_dataJSON.constructor) throw new java.io.IOException();
+        int type=result.readInt32(true);
+        if (type==0x2144ca19 && result.readInt32(true)<500) throw new IllegalArgumentException();
+        if (type != TLRPC.TL_dataJSON.constructor) throw new java.io.IOException();
         return new JSONObject(result.readString(true));
     }
 
@@ -338,10 +484,10 @@ public final class EnterpriseConnection {
                 }
         } catch (Exception failure) {
             // A lost acknowledgement must reuse random_id, but use a fresh MTProto envelope.
-            if (request instanceof TLRPC.TL_messages_sendMessage && failure instanceof java.io.IOException && attempt<30) {
+            if (request instanceof TLRPC.TL_messages_sendMessage && failure instanceof java.io.IOException) {
                 int delay = Math.min(15000,500 << Math.min(attempt,5));
                 AndroidUtilities.runOnUIThread(() -> io.execute(() ->
-                    dispatch(request,payload,complete,attempt+1)),delay);
+                    dispatch(request,payload,complete,Math.min(5,attempt+1))),delay);
                 return;
             }
             complete.run(null,error(500,"REQUEST_FAILED"));

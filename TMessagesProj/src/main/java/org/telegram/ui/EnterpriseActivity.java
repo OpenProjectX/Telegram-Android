@@ -330,6 +330,7 @@ public final class EnterpriseActivity extends BaseFragment {
         try {
             h.setInstanceFollowRedirects(false);
             h.setUseCaches(false);
+            if ("/v1/session/ldap".equals(uri.getPath())) h.setRequestProperty("X-TG-Device", "persistent");
             if (uri.getPath().startsWith("/v1/session")) h.setRequestProperty("X-TG-Layer", "237");
             h.setConnectTimeout(8000);
             h.setReadTimeout(15000);
