@@ -423,6 +423,14 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             LocaleController.getInstance().applyLanguage(localeInfo, true, false, currentAccount);
         });
 
+        TextView enterprise = new TextView(context);
+        enterprise.setText(LocaleController.getString(R.string.EnterpriseServer));
+        enterprise.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
+        enterprise.setGravity(Gravity.CENTER);
+        enterprise.setPadding(dp(14), 0, dp(14), 0);
+        enterprise.setOnClickListener(v -> EnterpriseActivity.open(getParentActivity()));
+        frameContainerView.addView(enterprise, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 48,
+                Gravity.TOP | Gravity.LEFT, 8, themeMargin + 8, 0, 0));
         frameContainerView.addView(themeFrameLayout, LayoutHelper.createFrame(64, 64, Gravity.TOP | Gravity.RIGHT, 0, themeMargin, themeMargin, 0));
 
         fragmentView = scrollView;

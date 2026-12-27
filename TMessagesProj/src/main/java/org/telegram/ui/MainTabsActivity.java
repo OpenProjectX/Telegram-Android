@@ -697,6 +697,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         });
 
         ItemOptions o = ItemOptions.makeOptions(this, button);
+        o.add(R.drawable.msg_addbot, getString(R.string.EnterpriseServer),
+                () -> EnterpriseActivity.open(getParentActivity()));
         if (UserConfig.getActivatedAccountsCount() < UserConfig.MAX_ACCOUNT_COUNT) {
             o.add(R.drawable.msg_addbot, getString(R.string.AddAccount), () -> {
                 int freeAccounts = 0;

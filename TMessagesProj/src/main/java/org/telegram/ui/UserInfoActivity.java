@@ -295,6 +295,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     private static final int INFO_PHONE = 7;
     private static final int INFO_USERNAME = 8;
     private static final int INFO_BIRTHDAY = 9;
+    private static final int BUTTON_ENTERPRISE = 12;
     private static final int BUTTON_ADD_ACCOUNT = 10;
     private static final int BUTTON_LOGOUT = 11;
 
@@ -419,6 +420,8 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             items.add(SettingsActivity.SettingCell.Factory.of(BUTTON_AI, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.premium_ai_editor, applyNewSpan(getString(R.string.EditProfileChatAutomation))));
         }
         items.add(UItem.asShadow(-3, getString(R.string.EditProfileChatAutomationInfo)));
+        items.add(InfoCell.Factory.of(BUTTON_ENTERPRISE, R.drawable.outline_add_account,
+                getString(R.string.EnterpriseServer), null, 0).accent());
         final boolean hasAddAccount = UserConfig.getActivatedAccountsCount() < UserConfig.MAX_ACCOUNT_COUNT;
         if (hasAddAccount) {
             addAccountRow = items.size();
@@ -470,6 +473,10 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
+        if (item.id == BUTTON_ENTERPRISE) {
+            EnterpriseActivity.open(getParentActivity());
+            return;
+        }
         if (item.id == BUTTON_ADD_ACCOUNT) {
             int freeAccounts = 0;
             Integer availableAccount = null;

@@ -213,6 +213,10 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
 
+        <activity android:name="org.telegram.ui.EnterpriseActivity"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:exported="false" android:windowSoftInputMode="adjustResize" />
+
         <activity
             android:name="org.telegram.ui.LaunchActivity"
             android:theme="@style/Theme.TMessages.Start"
