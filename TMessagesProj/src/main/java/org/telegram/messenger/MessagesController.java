@@ -14301,7 +14301,7 @@ public class MessagesController extends BaseController implements NotificationCe
             req.token_type = SharedConfig.pushType;
             for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
                 UserConfig userConfig = UserConfig.getInstance(a);
-                if (a != currentAccount && userConfig.isClientActivated()) {
+                if (a != currentAccount && !userConfig.enterprise && userConfig.isClientActivated()) {
                     req.other_uids.add(userConfig.getClientUserId());
                 }
             }
@@ -14312,6 +14312,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void performLogout(int type) {
+        if (getUserConfig().enterprise) type = 2;
         if (type == 1) {
             GramWalletStorage.wipeForUser(ApplicationLoader.applicationContext, currentAccount, getUserConfig().getClientUserId());
             unregistedPush();
@@ -14370,7 +14371,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void registerForPush(@PushListenerController.PushType int pushType, String regid) {
-        if (TextUtils.isEmpty(regid) || registeringForPush || getUserConfig().getClientUserId() == 0) {
+        if (getUserConfig().enterprise || TextUtils.isEmpty(regid) || registeringForPush || getUserConfig().getClientUserId() == 0) {
             return;
         }
         if (getUserConfig().registeredForPush && regid.equals(SharedConfig.pushString)) {
@@ -14390,7 +14391,7 @@ public class MessagesController extends BaseController implements NotificationCe
         req.secret = SharedConfig.pushAuthKey;
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             UserConfig userConfig = UserConfig.getInstance(a);
-            if (a != currentAccount && userConfig.isClientActivated()) {
+            if (a != currentAccount && !userConfig.enterprise && userConfig.isClientActivated()) {
                 long uid = userConfig.getClientUserId();
                 req.other_uids.add(uid);
                 if (BuildVars.LOGS_ENABLED) {
@@ -15057,7 +15058,8 @@ public class MessagesController extends BaseController implements NotificationCe
 
     public void getDifference(int pts, int date, int qts, boolean slice) {
         registerForPush(SharedConfig.pushType, SharedConfig.pushString);
-        if (getMessagesStorage().getLastPtsValue() == 0) {
+        // The private journal can legitimately start at zero.
+        if (!getUserConfig().enterprise && getMessagesStorage().getLastPtsValue() == 0) {
             loadCurrentState();
             return;
         }

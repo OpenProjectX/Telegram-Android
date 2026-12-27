@@ -528,7 +528,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         avatarView.setForUserOrChat(user, avatarDrawable);
         titleView.setText(UserObject.getUserName(user));
         final StringBuilder sb = new StringBuilder();
-        if (user != null) {
+        String server = org.telegram.tgnet.EnterpriseConnection.serverFor(currentAccount);
+        if (server != null) {
+            sb.append(server);
+        } else if (user != null) {
             sb.append(PhoneFormat.getInstance().format("+" + user.phone));
         }
         final String username = UserObject.getPublicUsername(user);

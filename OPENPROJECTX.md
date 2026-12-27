@@ -1,8 +1,10 @@
 # OpenProjectX Android
 
-Use **Start Messaging** for Telegram or **Custom server** for the separate private workspace. For the OpenProjectX deployment, enter https://tg.openprojectx.org and sign in with your OpenLDAP username and work password. Verify the HTTPS origin before entering credentials. Other servers may still use OIDC device authorization.
+Use **Start Messaging** for Telegram or **Custom server** for a private account. For the OpenProjectX deployment, enter https://tg.openprojectx.org and sign in with your OpenLDAP username and work password. Verify the HTTPS origin before entering credentials. Other servers may still use OIDC device authorization.
 
-After sign-in, **Chats** shows conversations with recent previews and unread counts. Tap the pencil or **Contacts** to start a conversation. A colleague appears after signing in for the first time. Back returns to Chats and backgrounds the app from Chats. Use **Settings → Sign out** to return to Telegram. The app remembers only the server address across process restarts. The private session expires according to server policy. Private chats use the workspace API and foreground polling, with no Telegram cloud sync or push notifications.
+Private sign-in uses a free Telegram account slot. Telegram's own main tabs, dialog list and conversation UI handle navigation after login. The private transport sends a limited set of boxed TL methods over HTTPS to /v1/rpc. The supported scope is direct text, Saved Messages and directory queries. Unsupported controls remain visible. Media transfers, groups, channels, calls and push are not integrated. Existing builds 3 and 4 use the older standalone workspace.
+
+Tokens are held in memory. Telegram can cache account data locally. After expiry or a process restart, sign in again. Use only a trusted server. The server operator can read private messages.
 
 ## ARM64 APK
 
