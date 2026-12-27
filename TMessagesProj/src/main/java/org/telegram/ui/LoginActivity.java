@@ -2498,6 +2498,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             });
 
             int bottomMargin = 72;
+            if (activityMode == MODE_LOGIN) {
+                TextView customServer = EnterpriseActivity.link(context, R.string.EnterpriseUseServer, () -> {
+                    AndroidUtilities.hideKeyboard(phoneField);
+                    LoginActivity.this.presentFragment(new EnterpriseActivity());
+                });
+                addView(customServer, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 48, Gravity.CENTER_HORIZONTAL, 16, 0, 16, 0));
+            }
+
             if (newAccount && activityMode == MODE_LOGIN) {
                 syncContactsBox = new CheckBoxCell(context, 2);
                 syncContactsBox.setText(getString("SyncContacts", R.string.SyncContacts), "", syncContacts, false);
@@ -3413,6 +3421,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         @Override
         public void onShow() {
             super.onShow();
+            // This screen also offers work login. Only request phone permissions on phone submission.
+            checkShowPermissions = false;
             fillNumber();
             if (syncContactsBox != null) {
                 syncContactsBox.setChecked(syncContacts, false);

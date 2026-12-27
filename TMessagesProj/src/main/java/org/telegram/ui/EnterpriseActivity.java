@@ -1,20 +1,36 @@
 package org.telegram.ui;
 
-import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
+import android.content.SharedPreferences;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputType;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowManager;
-import android.widget.*;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
 import org.json.JSONObject;
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.FlagSecureReason;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
+import org.telegram.tgnet.EnterpriseConnection;
+import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
+import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.OutlineEditText;
+import org.telegram.ui.Components.RLottieImageView;
+import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -28,180 +44,250 @@ import java.util.concurrent.Executors;
 
 import javax.net.ssl.HttpsURLConnection;
 
-/** Server selection and enterprise sign-in only. LaunchActivity owns all post-login UI. */
-public final class EnterpriseActivity extends Activity {
-    private EnterpriseStyle style;
-    private String tab;
-    private LinearLayout header;
+import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.LocaleController.getString;
+import static org.telegram.ui.Components.LayoutHelper.MATCH_PARENT;
+import static org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT;
+
+/** An alternate login route. Telegram owns the account UI after enrollment. */
+public final class EnterpriseActivity extends BaseFragment {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
+    private volatile int screen;
     private LinearLayout panel;
     private TextView status;
+    private ButtonWithCounterView submit;
+    private EditText initialField;
+    private FlagSecureReason secure;
+    private SharedPreferences preferences;
     private String origin;
-    private volatile int screen;
+    private boolean choosing;
     private interface Work { void run() throws Exception; }
 
-    public static void open(Activity parent) {
-        if (parent != null) parent.startActivity(new Intent(parent, EnterpriseActivity.class));
+    static TextView link(Context context, int label, Runnable click) {
+        TextView view = new TextView(context);
+        view.setGravity(Gravity.CENTER);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        view.setTypeface(AndroidUtilities.bold());
+        view.setText(getString(label));
+        view.setPadding(dp(14), 0, dp(14), 0);
+        ThemeBind.textColor(view, Theme.key_windowBackgroundWhiteBlueText);
+        view.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ROUNDRECT_6DP));
+        view.setOnClickListener(v -> click.run());
+        return view;
     }
 
-    @Override protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        style = new EnterpriseStyle();
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
-        }
+    @Override public View createView(Context context) {
+        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        actionBar.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
+        actionBar.setItemsColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText), false);
+        actionBar.setItemsBackgroundColor(getThemedColor(Theme.key_listSelector), false);
+        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+            @Override public void onItemClick(int id) {
+                if (id == -1 && onBackPressed(true)) finishFragment();
+            }
+        });
+        // Preserve the previous activity's server preference when upgrading.
+        preferences = context.getSharedPreferences("EnterpriseActivity", Context.MODE_PRIVATE);
+        ScrollView scroll = new ScrollView(context);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
+        panel = new LinearLayout(context);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        panel.setPadding(dp(24), dp(12), dp(24), dp(20));
+        scroll.addView(panel, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        fragmentView = scroll;
         choose();
+        return scroll;
     }
 
-    @Override protected void onDestroy() {
+    @Override public void onResume() {
+        super.onResume();
+        AndroidUtilities.requestAdjustResize(getParentActivity(), classGuid);
+        if (secure == null) secure = new FlagSecureReason(getParentActivity().getWindow(), () -> true);
+        secure.attach();
+    }
+
+    @Override public void onBecomeFullyVisible() {
+        super.onBecomeFullyVisible();
+        if (initialField != null) AndroidUtilities.showKeyboard(initialField);
+    }
+
+    @Override public boolean onBackPressed(boolean invoked) {
+        if (choosing) return super.onBackPressed(invoked);
+        if (invoked) choose();
+        return false;
+    }
+
+    @Override public void onFragmentDestroy() {
         screen++;
         main.removeCallbacksAndMessages(null);
         io.shutdownNow();
-        super.onDestroy();
+        if (secure != null) secure.detach();
+        AndroidUtilities.removeAdjustResize(getParentActivity(), classGuid);
+        super.onFragmentDestroy();
     }
 
-    @Override public void onBackPressed() {
-        navigateBack();
+    private TextView text(String label, int size, int color, int top) {
+        TextView view = new TextView(panel.getContext());
+        view.setGravity(Gravity.CENTER);
+        view.setText(label);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size);
+        view.setLineSpacing(dp(2), 1);
+        ThemeBind.textColor(view, color);
+        panel.addView(view, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, top, 0, 0));
+        return view;
     }
 
-    private void navigateBack() {
-        if (tab == null) finish();
-        else choose();
-    }
-
-    private int dp(int n) { return Math.round(getResources().getDisplayMetrics().density * n); }
-
-    private void page(String title) {
+    private void page(int title, String description, int animation) {
         screen++;
-        main.removeCallbacksAndMessages(null);
-        panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(style.background);
-        View focus = getCurrentFocus();
-        if (focus != null) ((android.view.inputmethod.InputMethodManager)
-                getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);
-        panel.setFocusableInTouchMode(true);
-        panel.requestFocus();
-        if (android.os.Build.VERSION.SDK_INT >= 23) {
-            getWindow().getDecorView().setSystemUiVisibility(style.dark ? 0 :
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        }
-        getWindow().setStatusBarColor(style.background);
-        getWindow().setNavigationBarColor(style.background);
-        int inset = dp(20);
-        panel.setOnApplyWindowInsetsListener((v, i) -> {
-            v.setPadding(inset,i.getSystemWindowInsetTop(),inset,i.getSystemWindowInsetBottom());
-            return i.consumeSystemWindowInsets();
-        });
-        ScrollView form=new ScrollView(this);
-        form.setFillViewport(true);
-        form.addView(panel);
-        setContentView(form);
-        header = row();
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setMinimumHeight(dp(56));
-        icon(header,style.back,"Back",this::navigateBack);
-        TextView heading = text(header, title, 21);
-        heading.setSingleLine();
-        heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        heading.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-        heading.setTypeface(Typeface.DEFAULT_BOLD);
-        status = text(panel, "", 14);
-        status.setTextColor(style.muted);
-        status.setGravity(Gravity.CENTER);
-        status.setPadding(dp(12),dp(8),dp(12),dp(8));
+        layout(title, description, animation);
+    }
+
+    private void layout(int title, String description, int animation) {
+        if (panel.findFocus() != null) AndroidUtilities.hideKeyboard(panel.findFocus());
+        panel.removeAllViews();
+        ((ScrollView) fragmentView).scrollTo(0, 0);
+        initialField = null;
+        submit = null;
+        RLottieImageView image = new RLottieImageView(panel.getContext());
+        image.setAnimation(animation, 96, 96);
+        panel.addView(image, LayoutHelper.createLinear(96, 96));
+        image.playAnimation();
+        text(getString(title), 20, Theme.key_windowBackgroundWhiteBlackText, 12).setTypeface(AndroidUtilities.bold());
+        text(description, 15, Theme.key_windowBackgroundWhiteGrayText, 8);
+        status = text("", 14, Theme.key_text_RedRegular, 10);
         status.setVisibility(View.GONE);
-        status.addTextChangedListener(new Watcher() {
-            public void afterTextChanged(android.text.Editable s) {
-                status.setVisibility(s.length()==0 ? View.GONE : View.VISIBLE);
-            }
+    }
+
+    private EditText field(int label, int inputType, int top) {
+        OutlineEditText outline = new OutlineEditText(panel.getContext());
+        outline.setHint(getString(label));
+        panel.addView(outline, LayoutHelper.createLinear(MATCH_PARENT, 58, 0, top, 0, 0));
+        EditText edit = outline.getEditText();
+        edit.setInputType(InputType.TYPE_CLASS_TEXT | inputType);
+        edit.setContentDescription(getString(label));
+        edit.setTypeface(Typeface.DEFAULT);
+        if (initialField == null) {
+            initialField = edit;
+            edit.requestFocus();
+        }
+        return edit;
+    }
+
+    private void action(int label, EditText last, Runnable task) {
+        submit = new ButtonWithCounterView(panel.getContext(), getResourceProvider());
+        submit.setText(getString(label), false);
+        submit.setOnClickListener(v -> {
+            if (!v.isEnabled()) return;
+            status.setVisibility(View.GONE);
+            task.run();
         });
+        panel.addView(submit, LayoutHelper.createLinear(MATCH_PARENT, 50, 0, 20, 0, 0));
+        if (last != null) {
+            last.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            last.setOnEditorActionListener((v, id, event) -> id == EditorInfo.IME_ACTION_DONE && submit.performClick());
+        }
     }
 
-    private abstract static class Watcher implements android.text.TextWatcher {
-        public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
-        public void onTextChanged(CharSequence s,int start,int before,int count) {}
+    private void changeServer() {
+        panel.addView(link(panel.getContext(), R.string.EnterpriseChangeServer, this::choose),
+            LayoutHelper.createLinear(WRAP_CONTENT, 48, 0, 6, 0, 0));
     }
 
-    private void clickable(View v,Runnable task) {
-        v.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf((style.accent & 0xffffff)|0x22000000),
-            null,new android.graphics.drawable.ColorDrawable(Color.WHITE)));
-        v.setOnClickListener(ignored -> task.run());
+    private void error(String message) {
+        if (submit != null) {
+            submit.setLoading(false);
+            submit.setEnabled(true);
+        }
+        status.setText(message);
+        status.setVisibility(View.VISIBLE);
+        ((ScrollView) fragmentView).smoothScrollTo(0, 0);
     }
 
-    private ImageButton icon(LinearLayout parent,int res,String label,Runnable task) {
-        ImageButton b=new ImageButton(this);
-        b.setImageResource(res);
-        b.setContentDescription(label);
-        b.setColorFilter(style.accent);
-        clickable(b,task);
-        parent.addView(b,dp(48),dp(48));
-        return b;
+    private void ui(int version, Runnable task) {
+        main.post(() -> { if (screen == version && !isFinishing()) task.run(); });
     }
 
-    private EditText input(String hint) {
-        EditText field=new EditText(this);
-        field.setHint(hint);
-        field.setHintTextColor(style.muted);
-        field.setTextColor(style.text);
-        field.setBackgroundTintList(android.content.res.ColorStateList.valueOf(style.accent));
-        field.setMinimumHeight(dp(52));
-        return field;
-    }
-
-    private TextView text(LinearLayout layout,String label,int size) {
-        TextView v = new TextView(this);
-        v.setTextColor(style.text);
-        v.setTextSize(size);
-        v.setText(label);
-        v.setPadding(0,dp(6),0,dp(6));
-        layout.addView(v);
-        return v;
-    }
-
-    private Button action(LinearLayout layout,String title,Runnable task) {
-        Button v = new Button(this);
-        v.setText(title);
-        v.setAllCaps(false);
-        v.setTextColor(Color.WHITE);
-        v.setMinWidth(0);
-        v.setPadding(dp(12),dp(8),dp(12),dp(8));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(style.button);
-        bg.setCornerRadius(dp(12));
-        v.setBackground(bg);
-        v.setOnClickListener(view -> task.run());
-        boolean row = layout.getOrientation()==LinearLayout.HORIZONTAL;
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(row?0:-1,-2,row?1:0);
-        lp.setMargins(0,dp(5),dp(4),dp(5));
-        layout.addView(v,lp);
-        return v;
-    }
-
-    private LinearLayout row() {
-        LinearLayout layout = new LinearLayout(this);
-        panel.addView(layout);
-        return layout;
-    }
-
-    private void ui(int version,Runnable f) {
-        main.post(() -> {if (screen==version && !isFinishing()) f.run();});
-    }
-
-    private void run(Work work) {
+    private void run(Work task) {
         int version = screen;
         io.execute(() -> {
-            if (version!=screen) return;
-            try { work.run(); }
+            if (screen != version) return;
+            try { task.run(); }
             catch (Exception ex) {
-                ui(version, () -> {
-                    status.setText(ex instanceof Notice ? ex.getMessage() : "Connection failed. Check the address, certificate and network.");
-                });
+                ui(version, () -> error(ex instanceof Notice ? ex.getMessage() : getString(R.string.EnterpriseConnectionError)));
             }
+        });
+    }
+
+    private void choose() {
+        choosing = true;
+        page(R.string.EnterpriseServer, getString(R.string.EnterpriseServerInfo), R.raw.utyan_private);
+        EditText address = field(R.string.EnterpriseServerHint, InputType.TYPE_TEXT_VARIATION_URI, 24);
+        address.setHint("chat.example.org");
+        address.setText(origin == null ? preferences.getString("origin", "") : origin);
+        address.selectAll();
+        text(getString(R.string.EnterprisePrivacy), 14, Theme.key_windowBackgroundWhiteGrayText, 12);
+        action(R.string.Continue, address, () -> {
+            String value = address.getText().toString().trim();
+            if (!value.contains("://")) value = "https://" + value;
+            try { origin = server(value); }
+            catch (Notice ex) { error(ex.getMessage()); return; }
+            login();
+        });
+    }
+
+    private void directoryLogin(String server) {
+        page(R.string.EnterpriseWorkTitle, LocaleController.formatString(R.string.EnterpriseWorkInfo, server), R.raw.utyan_passcode);
+        int version = screen;
+        EditText name = field(R.string.Username, InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 24);
+        name.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+        EditText password = field(R.string.LoginPassword, InputType.TYPE_TEXT_VARIATION_PASSWORD, 12);
+        password.setSaveEnabled(false);
+        name.setOnEditorActionListener((v, id, event) -> id == EditorInfo.IME_ACTION_NEXT && password.requestFocus());
+        action(R.string.EnterpriseSignIn, password, () -> {
+            String username = name.getText().toString().trim();
+            if (username.isEmpty() || password.length() == 0) {
+                error(getString(R.string.EnterpriseMissingFields));
+                return;
+            }
+            final byte[] payload;
+            try {
+                payload = new JSONObject().put("username", username).put("password", password.getText().toString())
+                    .toString().getBytes(StandardCharsets.UTF_8);
+            } catch (org.json.JSONException ex) {
+                error(getString(R.string.EnterpriseDenied));
+                return;
+            }
+            password.setText("");
+            submit.setEnabled(false);
+            submit.setLoading(true);
+            AndroidUtilities.hideKeyboard(password);
+            run(() -> {
+                try {
+                    enrolled(version, json(http(server + "/v1/session/ldap", null, payload, "application/json", false)));
+                } catch (Notice ex) {
+                    ui(version, () -> error(getString(R.string.EnterpriseDenied)));
+                } finally {
+                    java.util.Arrays.fill(payload, (byte) 0);
+                }
+            });
+        });
+        changeServer();
+        AndroidUtilities.showKeyboard(name);
+    }
+
+    private void enrolled(int version, JSONObject device) throws Exception {
+        String token = device.getString("api_token");
+        long id = device.getLong("user_id");
+        String name = device.getString("display_name");
+        long expires = device.getLong("expires_at") * 1000L;
+        ui(version, () -> {
+            if (!(getParentActivity() instanceof LaunchActivity)) return;
+            String failure = EnterpriseConnection.login((LaunchActivity) getParentActivity(), origin, token, id, name, expires);
+            if (failure != null) error(failure);
+            else preferences.edit().putString("origin", origin).apply();
         });
     }
 
@@ -220,29 +306,6 @@ public final class EnterpriseActivity extends Activity {
             }
         } catch (IllegalArgumentException ignored) {}
         throw new Notice("Enter an HTTPS origin, for example https://chat.example.org");
-    }
-
-    private void choose() {
-        tab=null;
-        page("Custom server");
-        status.setText("Use your organization’s server. Official Telegram stays separate.");
-        EditText address=input("https://chat.example.org");
-        address.setSingleLine(true);
-        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        address.setText(getPreferences(MODE_PRIVATE).getString("origin",""));
-        panel.addView(address);
-        text(panel,"Only connect to servers you trust. Your organization can access messages and files. Never enter a Telegram login code here.",15);
-        Button next=action(panel,"Continue",() -> {
-            try {origin=server(address.getText().toString());}
-            catch (Notice e) {status.setText(e.getMessage());return;}
-            login();
-        });
-        done(address,next);
-    }
-
-    private void done(EditText field,Button button) {
-        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-        field.setOnEditorActionListener((v,id,event)->button.isEnabled() && button.performClick());
     }
 
     private static byte[] bytes(InputStream input,int max) throws IOException {
@@ -296,75 +359,10 @@ public final class EnterpriseActivity extends Activity {
         return u.toString();
     }
 
-    private void enrolled(int version,JSONObject device) throws Exception {
-        String session=device.getString("api_token");
-        long id=device.getLong("user_id");
-        String name=device.getString("display_name");
-        long expires=device.getLong("expires_at")*1000L;
-        ui(version,()->{
-            LaunchActivity parent=LaunchActivity.instance;
-            if (parent==null || parent.isFinishing()) {finish();return;}
-            String error=org.telegram.tgnet.EnterpriseConnection.login(parent,origin,session,id,name,expires);
-            if (error!=null) {status.setText(error);return;}
-            getPreferences(MODE_PRIVATE).edit().putString("origin",origin).apply();
-            finish();
-        });
-    }
-
-    private void directoryLogin(String selectedOrigin) {
-        page("Directory sign-in");
-        final int version=screen;
-        status.setText("Only enter your work password if you trust this server.\n"+selectedOrigin);
-        EditText name=input("Username");
-        name.setSingleLine(true);
-        name.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
-                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        panel.addView(name);
-        EditText password=input("Work password");
-        password.setSingleLine(true);
-        password.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
-                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        password.setSaveEnabled(false);
-        panel.addView(password);
-        Button submit=action(panel,"Sign in",() -> {});
-        done(password,submit);
-        submit.setOnClickListener(v -> {
-            String username=name.getText().toString().trim();
-            if(username.isEmpty() || password.length()==0) {
-                status.setText("Enter both fields for "+selectedOrigin);
-                return;
-            }
-            final byte[] payload;
-            try {
-                payload=new JSONObject().put("username",username).put("password",password.getText().toString())
-                    .toString().getBytes(StandardCharsets.UTF_8);
-            } catch(org.json.JSONException ex) {
-                status.setText("Invalid credentials for "+selectedOrigin);
-                return;
-            }
-            password.setText("");
-            submit.setEnabled(false);
-            status.setText("Signing in…");
-            run(() -> {
-                try {
-                    byte[] result=http(selectedOrigin+"/v1/session/ldap",null,payload,"application/json",false);
-                    enrolled(version,json(result));
-                } catch(Notice ex) {
-                    ui(version,()->status.setText("Sign-in failed. Check your credentials and server.\n"+selectedOrigin));
-                } finally {
-                    java.util.Arrays.fill(payload,(byte)0);
-                    ui(version,()->submit.setEnabled(true));
-                }
-            });
-        });
-        option(panel,"Change server",this::choose).setGravity(Gravity.CENTER);
-    }
-
     private void login() {
-        tab="Login";
-        page("Organization sign-in");
-        status.setText("Checking "+origin);
-        option(panel,"Change server",this::choose).setGravity(Gravity.CENTER);
+        choosing = false;
+        page(R.string.EnterpriseServer, LocaleController.formatString(R.string.EnterpriseCheckServer, origin), R.raw.utyan_private);
+        changeServer();
         int version=screen;
         String selectedOrigin=origin;
         run(() -> {
@@ -386,14 +384,14 @@ public final class EnterpriseActivity extends Activity {
             String tokenUrl=endpoint(discovery,"token_endpoint",host);
             String grant=client+"&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code="+encode(code.getString("device_code"));
             ui(version,() -> {
-                status.setText("Check both addresses before continuing.\nServer   "+origin+"\nIdentity   "+issuer);
-                TextView pin=text(panel,code.optString("user_code"),30);
-                pin.setGravity(Gravity.CENTER);
+                layout(R.string.EnterpriseWorkTitle, LocaleController.formatString(R.string.EnterpriseProviderInfo, origin, issuer), R.raw.passkey);
+                TextView pin = text(code.optString("user_code"), 30, Theme.key_windowBackgroundWhiteBlackText, 20);
                 pin.setTextIsSelectable(true);
-                action(panel,"Open sign-in page",() -> {
-                    Intent intent=new Intent(Intent.ACTION_VIEW,Uri.parse(browser));
-                    try {startActivity(intent);} catch(android.content.ActivityNotFoundException e){status.setText(browser);}
+                action(R.string.EnterpriseBrowser, null, () -> {
+                    try { getParentActivity().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(browser))); }
+                    catch (android.content.ActivityNotFoundException e) { error(browser); }
                 });
+                changeServer();
             });
             long until=android.os.SystemClock.elapsedRealtime()+Math.min(900,code.getInt("expires_in"))*1000L;
             int delay=Math.max(1,code.optInt("interval",5));
@@ -411,16 +409,6 @@ public final class EnterpriseActivity extends Activity {
             }
             throw new Notice("Sign-in expired or was declined. Change server to try again.");
         });
-    }
-
-    private TextView option(LinearLayout entries,String label,Runnable task) {
-        TextView item=text(entries,label,16);
-        item.setTextColor(style.accent);
-        item.setGravity(Gravity.CENTER_VERTICAL);
-        item.setPadding(dp(20),0,dp(20),0);
-        item.setMinimumHeight(dp(52));
-        clickable(item,task);
-        return item;
     }
 
 }
