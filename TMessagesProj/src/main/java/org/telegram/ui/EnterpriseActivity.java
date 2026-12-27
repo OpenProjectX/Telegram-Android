@@ -61,6 +61,7 @@ public final class EnterpriseActivity extends BaseFragment {
     private FlagSecureReason secure;
     private SharedPreferences preferences;
     private String origin;
+    private boolean files;
     private boolean choosing;
     private interface Work { void run() throws Exception; }
 
@@ -78,7 +79,7 @@ public final class EnterpriseActivity extends BaseFragment {
     }
 
     @Override public View createView(Context context) {
-        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        actionBar.setBackButtonImage(0);
         actionBar.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
         actionBar.setItemsColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText), false);
         actionBar.setItemsBackgroundColor(getThemedColor(Theme.key_listSelector), false);
@@ -223,6 +224,7 @@ public final class EnterpriseActivity extends BaseFragment {
 
     private void choose() {
         choosing = true;
+        actionBar.setBackButtonImage(0);
         page(R.string.EnterpriseServer, getString(R.string.EnterpriseServerInfo), R.raw.utyan_private);
         EditText address = field(R.string.EnterpriseServerHint, InputType.TYPE_TEXT_VARIATION_URI, 24);
         address.setHint("chat.example.org");
@@ -285,7 +287,7 @@ public final class EnterpriseActivity extends BaseFragment {
         long expires = device.getLong("expires_at") * 1000L;
         ui(version, () -> {
             if (!(getParentActivity() instanceof LaunchActivity)) return;
-            String failure = EnterpriseConnection.login((LaunchActivity) getParentActivity(), origin, token, id, name, expires);
+            String failure = EnterpriseConnection.login((LaunchActivity) getParentActivity(), origin, token, id, name, expires, device, files);
             if (failure != null) error(failure);
             else preferences.edit().putString("origin", origin).apply();
         });
@@ -328,6 +330,7 @@ public final class EnterpriseActivity extends BaseFragment {
         try {
             h.setInstanceFollowRedirects(false);
             h.setUseCaches(false);
+            if (uri.getPath().startsWith("/v1/session")) h.setRequestProperty("X-TG-Layer", "237");
             h.setConnectTimeout(8000);
             h.setReadTimeout(15000);
             if (auth!=null) h.setRequestProperty("Authorization","Bearer "+auth);
@@ -361,6 +364,7 @@ public final class EnterpriseActivity extends BaseFragment {
 
     private void login() {
         choosing = false;
+        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         page(R.string.EnterpriseServer, LocaleController.formatString(R.string.EnterpriseCheckServer, origin), R.raw.utyan_private);
         changeServer();
         int version=screen;
@@ -368,6 +372,7 @@ public final class EnterpriseActivity extends BaseFragment {
         run(() -> {
             JSONObject config=json(http(selectedOrigin+"/v1/config",null,null,null,false));
             if(version!=screen)return;
+            files=config.optBoolean("files",false);
             String method=config.optString("auth","oidc");
             if ("ldap".equals(method)) {
                 ui(version,()->directoryLogin(selectedOrigin));

@@ -583,6 +583,7 @@ public class MessagesController extends BaseController implements NotificationCe
         return !config.starsLocked.get();
     }
     public boolean premiumFeaturesBlocked() {
+        if (getUserConfig().enterprise) return true;
         return config.premiumLocked.get() && !getUserConfig().isPremium();
     }
     public boolean premiumPurchaseBlocked() {
@@ -22040,6 +22041,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean storiesEnabled() {
+        if (getUserConfig().enterprise) return false;
         switch (storiesPosting) {
             case "premium":
                 return getUserConfig().isPremium();
@@ -22085,6 +22087,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
     /** The Calls main tab takes the place of Settings: the user turned it on, and News are not there instead. */
     public boolean callsTabShown() {
+        if (getUserConfig().enterprise) return false;
         return getUserConfig().showCallsTab && !newsFeedAllowed();
     }
 

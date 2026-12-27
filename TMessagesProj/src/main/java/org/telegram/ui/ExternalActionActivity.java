@@ -261,6 +261,7 @@ public class ExternalActionActivity extends Activity implements INavigationLayou
             return false;
         }
         if ("org.telegram.passport.AUTHORIZE".equals(intent.getAction())) {
+            if (UserConfig.getActivatedAccountsCount() == 0) { finish(); return false; }
             if (state == 0) {
                 int activatedAccountsCount = UserConfig.getActivatedAccountsCount();
                 if (activatedAccountsCount == 0) {

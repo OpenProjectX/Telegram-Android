@@ -78,7 +78,7 @@ public class LogoutActivity extends BaseFragment {
 
         rowCount = 0;
         alternativeHeaderRow = rowCount++;
-        if (UserConfig.getActivatedAccountsCount() < UserConfig.MAX_ACCOUNT_COUNT) {
+        if (UserConfig.getActivatedAccountsCount() < UserConfig.getMaxAccountCount()) {
             addAccountRow = rowCount++;
         } else {
             addAccountRow = -1;
@@ -89,8 +89,8 @@ public class LogoutActivity extends BaseFragment {
             passcodeRow = -1;
         }
         cacheRow = rowCount++;
-        phoneRow = rowCount++;
-        supportRow = rowCount++;
+        phoneRow = -1;
+        supportRow = -1;
         alternativeSectionRow = rowCount++;
         logoutRow = rowCount++;
         logoutSectionRow = rowCount++;

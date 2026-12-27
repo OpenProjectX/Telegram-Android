@@ -1,8 +1,8 @@
 # OpenProjectX Android
 
-Choose **Start Messaging** or **Add Account**. On the phone number screen, enter your number for Telegram or tap **Use a custom server** to sign in with a work account. You can enter a hostname without the https:// prefix. For the OpenProjectX deployment, enter https://tg.openprojectx.org and sign in with your OpenLDAP username and work password. Verify the HTTPS origin before entering credentials. Other servers may still use OIDC device authorization.
+This build connects only to an enterprise server. Enter an approved hostname such as tg.openprojectx.org at launch. Verify the HTTPS origin, then use your work LDAP credentials or approve your organization's OIDC device code. No phone number or personal Telegram account is used.
 
-Private sign-in uses a free Telegram account slot. Telegram's own main tabs, dialog list and conversation UI handle navigation after login. The private transport sends a limited set of boxed TL methods over HTTPS to /v1/rpc. The supported scope is direct text, Saved Messages and directory queries. Unsupported controls remain visible. Media transfers, groups, channels, calls and push are not integrated. Existing builds 3 and 4 use the older standalone workspace.
+Open People to browse departments, search employees or create a group. Tap a name to chat and long-press to see profile details. Use the paperclip to send or save private files and images. See the [server protocol and feature limits](https://github.com/OpenProjectX/tg-rs/blob/master/docs/workspace.md). Messages use MTProto 2.0 over HTTPS with the work.request extension. Enrollment, update hints and file transfer use separate TLS endpoints.
 
 Tokens are held in memory. Telegram can cache account data locally. After expiry or a process restart, sign in again. Use only a trusted server. The server operator can read private messages.
 

@@ -554,9 +554,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     @Override
     public boolean onFragmentCreate() {
-        getNotificationCenter().addWeakObserver(this, NotificationCenter.didUpdateConnectionState);
-        getNotificationCenter().addWeakObserver(this, NotificationCenter.newSuggestionsAvailable);
-        return super.onFragmentCreate();
+        // No phone, QR or Telegram recovery flow is available in this build.
+        return false;
     }
 
     private Space statusBarSpacer;
@@ -2498,14 +2497,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             });
 
             int bottomMargin = 72;
-            if (activityMode == MODE_LOGIN) {
-                TextView customServer = EnterpriseActivity.link(context, R.string.EnterpriseUseServer, () -> {
-                    AndroidUtilities.hideKeyboard(phoneField);
-                    LoginActivity.this.presentFragment(new EnterpriseActivity());
-                });
-                addView(customServer, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 48, Gravity.CENTER_HORIZONTAL, 16, 0, 16, 0));
-            }
-
             if (newAccount && activityMode == MODE_LOGIN) {
                 syncContactsBox = new CheckBoxCell(context, 2);
                 syncContactsBox.setText(getString("SyncContacts", R.string.SyncContacts), "", syncContacts, false);

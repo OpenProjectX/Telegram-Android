@@ -124,7 +124,7 @@ public class UserConfig extends BaseController {
     }
 
     public static int getMaxAccountCount() {
-        return hasPremiumOnAccounts() ? 5 : 3;
+        return 1;
     }
 
     public int getNewMessageId() {
@@ -365,19 +365,8 @@ public class UserConfig extends BaseController {
                 }
             }
 
-            string = preferences.getString("user", null);
-            if (string != null) {
-                byte[] bytes = Base64.decode(string, Base64.DEFAULT);
-                if (bytes != null) {
-                    SerializedData data = new SerializedData(bytes);
-                    currentUser = TLRPC.User.TLdeserialize(data, data.readInt32(false), false);
-                    data.cleanup();
-                }
-            }
-            if (currentUser != null) {
-                checkPremiumSelf(null, currentUser);
-                clientUserId = currentUser.id;
-            }
+            // Never restore a legacy personal Telegram identity into a work session.
+            syncContacts = false;
             configLoaded = true;
         }
     }
