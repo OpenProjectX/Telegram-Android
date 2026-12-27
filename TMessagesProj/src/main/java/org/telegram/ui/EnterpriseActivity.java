@@ -247,6 +247,67 @@ public final class EnterpriseActivity extends Activity {
         return u.toString();
     }
 
+    private void enrolled(int version,JSONObject config,JSONObject device) throws Exception {
+        String session=device.getString("api_token");
+        long id=device.getLong("user_id");
+        ui(version,() -> {
+            bearer=session;
+            me=id;
+            files=config.optBoolean("files");
+            getPreferences(MODE_PRIVATE).edit().putString("origin",origin).apply();
+            list();
+        });
+    }
+
+    private void directoryLogin(String selectedOrigin,JSONObject config) {
+        page("Directory sign-in");
+        final int version=screen;
+        status.setText("Only enter your work password if you trust this server.\n"+selectedOrigin);
+        EditText name=new EditText(this);
+        name.setHint("Username");
+        name.setSingleLine(true);
+        name.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        panel.addView(name);
+        EditText password=new EditText(this);
+        password.setHint("Work password");
+        password.setSingleLine(true);
+        password.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setSaveEnabled(false);
+        panel.addView(password);
+        Button submit=action(panel,"Sign in",() -> {});
+        submit.setOnClickListener(v -> {
+            String username=name.getText().toString().trim();
+            if(username.isEmpty() || password.length()==0) {
+                status.setText("Enter both fields for "+selectedOrigin);
+                return;
+            }
+            final byte[] payload;
+            try {
+                payload=new JSONObject().put("username",username).put("password",password.getText().toString())
+                    .toString().getBytes(StandardCharsets.UTF_8);
+            } catch(org.json.JSONException ex) {
+                status.setText("Invalid credentials for "+selectedOrigin);
+                return;
+            }
+            password.setText("");
+            submit.setEnabled(false);
+            run(() -> {
+                try {
+                    byte[] result=http(selectedOrigin+"/v1/session/ldap",null,payload,"application/json",false);
+                    enrolled(version,config,json(result));
+                } catch(Notice ex) {
+                    ui(version,()->status.setText("Sign-in failed. Check your credentials and server.\n"+selectedOrigin));
+                } finally {
+                    java.util.Arrays.fill(payload,(byte)0);
+                    ui(version,()->submit.setEnabled(true));
+                }
+            });
+        });
+        action(panel,"Change server",this::choose);
+    }
+
     private void login() {
         page("Organization sign-in");
         status.setText("Checking "+origin);
@@ -256,6 +317,12 @@ public final class EnterpriseActivity extends Activity {
         run(() -> {
             JSONObject config=api("config",null);
             if(version!=screen)return;
+            String method=config.optString("auth","oidc");
+            if ("ldap".equals(method)) {
+                ui(version,()->directoryLogin(selectedOrigin,config));
+                return;
+            }
+            if (!"oidc".equals(method)) throw new Notice("Unsupported sign-in method.");
             String issuer=config.getString("issuer");
             String host=URI.create(issuer).getRawAuthority();
             JSONObject discovery=json(http(issuer+"/.well-known/openid-configuration",null,null,null,false));
@@ -286,13 +353,7 @@ public final class EnterpriseActivity extends Activity {
                 if (!token.has("access_token")) break;
                 if (screen!=version) return;
                 JSONObject device=json(http(selectedOrigin+"/v1/session",token.getString("access_token"),new byte[0],"application/json",false));
-                String session=device.getString("api_token");
-                long id=device.getLong("user_id");
-                ui(version,() -> {
-                    bearer=session;me=id;files=config.optBoolean("files");
-                    getPreferences(MODE_PRIVATE).edit().putString("origin",origin).apply();
-                    list();
-                });
+                enrolled(version,config,device);
                 return;
             }
             throw new Notice("Sign-in expired or was declined. Change server to try again.");

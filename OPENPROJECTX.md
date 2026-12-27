@@ -1,6 +1,6 @@
 # OpenProjectX Android
 
-Use **Start Messaging** for Telegram or **Custom server** for the separate private workspace. For the OpenProjectX deployment, enter https://tg.openprojectx.org and authorize the device using your provisioned staff account.
+Use **Start Messaging** for Telegram or **Custom server** for the separate private workspace. For the OpenProjectX deployment, enter https://tg.openprojectx.org and sign in with your OpenLDAP username and work password. Verify the HTTPS origin before entering credentials. Other servers may still use OIDC device authorization.
 
 ## ARM64 APK
 
