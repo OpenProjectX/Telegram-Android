@@ -214,6 +214,7 @@
         </activity-alias>
 
         <activity android:name="org.telegram.ui.EnterpriseActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize"
             android:theme="@android:style/Theme.Material.Light.NoActionBar"
             android:exported="false" android:windowSoftInputMode="adjustResize" />
 
