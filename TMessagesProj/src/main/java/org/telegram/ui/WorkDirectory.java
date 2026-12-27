@@ -178,16 +178,27 @@ public final class WorkDirectory extends UniversalFragment {
             .setPositiveButton("Create",(d,which)->{
                 String name=title.getText().toString().trim();
                 if (!name.isEmpty()) call(request("create","title",name,"members",new JSONArray(selected)),
-                    result -> open(result.optLong("peer"),name,0));
+                    result -> open(result.optLong("peer"),name,0,result.optInt("participants",selected.size()+1)));
             }).setNegativeButton("Cancel",null).create());
     }
 
     private void open(long peer,String name,int message) {
+        open(peer,name,message,0);
+    }
+
+    private void open(long peer,String name,int message,int count) {
         if (peer==0) return;
         Bundle args=new Bundle();
         if (peer<0) {
             TLRPC.TL_chat chat=new TLRPC.TL_chat();
             chat.id=-peer; chat.title=name; chat.photo=new TLRPC.TL_chatPhotoEmpty(); chat.version=1;
+            chat.participants_count=count;
+            // A missing rights object means read-only for a modern Telegram group.
+            chat.flags |= 1 << 18;
+            chat.default_banned_rights = new TLRPC.TL_chatBannedRights();
+            chat.default_banned_rights.change_info = true;
+            chat.default_banned_rights.invite_users = true;
+            chat.default_banned_rights.pin_messages = true;
             getMessagesController().putChat(chat,false);
             args.putLong("chat_id",-peer);
         } else {
@@ -215,7 +226,7 @@ public final class WorkDirectory extends UniversalFragment {
             open(hit.optLong("peer"),hit.optString("name"),hit.optInt("id"));
         } else if (id<=-100) {
             JSONObject g=groups.get(-100-id);
-            open(g.optLong("peer"),g.optString("title"),0);
+            open(g.optLong("peer"),g.optString("title"),0,g.optInt("participants"));
         } else if (id>0 && id<=people.size()) {
             JSONObject p=people.get(id-1);
             long uid=p.optLong("id");
