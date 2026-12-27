@@ -39,7 +39,7 @@ public final class WorkSyncService extends Service {
             .setContentTitle("Work messages").setContentText("Listening for new messages")
             .setContentIntent(open).setOngoing(true).setSilent(true).build());
         } catch (IllegalStateException | SecurityException unavailable) {
-            stopSelf(startId);
+            stopSelf(id);
         }
         return START_NOT_STICKY;
     }
