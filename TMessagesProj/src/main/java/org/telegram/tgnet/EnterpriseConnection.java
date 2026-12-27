@@ -146,6 +146,7 @@ public final class EnterpriseConnection {
     private static boolean supported(TLObject request) {
         return request instanceof TLRPC.TL_contacts_getContacts
             || request instanceof TLRPC.TL_contacts_search
+            || request instanceof TLRPC.TL_messages_getPeerDialogs
             || request instanceof TLRPC.TL_messages_getPinnedDialogs
             || request instanceof TLRPC.TL_messages_getDialogFilters
             || request instanceof TLRPC.TL_messages_getDialogs
