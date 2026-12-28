@@ -286,6 +286,15 @@ public class ApplicationLoader extends Application {
         }), 3000);
     }
 
+    private static boolean isWorkPushProcess() {
+        if (Build.VERSION.SDK_INT >= 28) return android.app.Application.getProcessName().endsWith(":workpush");
+        try (java.io.FileInputStream in = new java.io.FileInputStream("/proc/self/cmdline")) {
+            byte[] name=new byte[256];
+            int n=in.read(name);
+            return n>0 && new String(name,0,n,java.nio.charset.StandardCharsets.UTF_8).trim().endsWith(":workpush");
+        } catch (Exception ignored) { return false; }
+    }
+
     public ApplicationLoader() {
         super();
     }
@@ -302,11 +311,13 @@ public class ApplicationLoader extends Application {
         super.onCreate();
 
         // The widget engine's isolated process has no files, network or accounts: none of the client starts there.
-        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+        if (isWorkPushProcess() || org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
             return;
         }
 
-        try { WorkPush.initialize(this,null); } catch(Exception ignored) {}
+        if (getSharedPreferences("work-push",0).getBoolean("firebase",false)) {
+            try { WorkPush.initialize(this,null); } catch(Exception ignored) {}
+        }
         // AndroidUtilities must be initialized before FileLog
         final String helloWorld = AndroidUtilities.getHelloWorld();
 
@@ -414,7 +425,7 @@ public class ApplicationLoader extends Application {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         // The widget engine's isolated process skips the client's start in onCreate, and so does every callback after it.
-        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+        if (isWorkPushProcess() || org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
             return;
         }
         try {

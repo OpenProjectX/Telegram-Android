@@ -121,5 +121,5 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)" = "$GITHUB_SHA"
           gh release create "openprojectx-$GITHUB_RUN_NUMBER" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "OpenProjectX Android build $GITHUB_RUN_NUMBER" \
-            --notes "Enterprise-only ARM64 client. Sign in to your work server once after upgrading from an in-memory build. Includes remembered LDAP sessions, offline text recovery, and resumable uploads up to 128 MiB. Source commit $GITHUB_SHA." \
+            --notes "Self-hosted ntfy is now the default for work notifications. No separate ntfy app is needed. Firebase remains optional on configured builds and servers. Allow notifications and reopen the app after a force-stop. Source commit $GITHUB_SHA." \
             OpenProjectX-arm64-v8a.apk SHA256SUMS

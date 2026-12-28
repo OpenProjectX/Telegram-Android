@@ -110,9 +110,7 @@ public final class EnterpriseConnection {
     private void start() {
         org.telegram.messenger.WorkRecovery.schedule(true);
         if (files) uploads.resume();
-        registerPush();
-        work(account,new JSONObject(Collections.singletonMap("op","capabilities")), policy ->
-            allowGroups = policy != null && policy.optBoolean("create_groups"));
+        discoverPush();
         AndroidUtilities.runOnUIThread(this::poll, 1000);
     }
 
@@ -217,6 +215,7 @@ public final class EnterpriseConnection {
         if (connection == null || connection.account != slot) return;
         active = null;
         WorkVault.clear();
+        ApplicationLoader.applicationContext.getSharedPreferences("work-push",0).edit().clear().apply();
         connection.uploads.clear();
         org.telegram.messenger.WorkThumbnail.clear();
         org.telegram.messenger.WorkRecovery.schedule(false);
@@ -271,10 +270,78 @@ public final class EnterpriseConnection {
         return c!=null && c.account==slot && c.files;
     }
 
-    private boolean pushPending;
+    private boolean pushPending, ntfyReady, firebaseAvailable, ntfyAvailable;
+    private volatile boolean firebase;
+    private int pushVersion;
+
+    private void discoverPush() {
+        if (!live()) return;
+        work(account,new JSONObject(Collections.singletonMap("op","capabilities")),policy->{
+            if (policy==null) {
+                AndroidUtilities.runOnUIThread(this::discoverPush,15000);
+                return;
+            }
+            allowGroups=policy.optBoolean("create_groups");
+            ntfyAvailable=policy.optBoolean("ntfy");
+            firebaseAvailable=policy.optBoolean("firebase")
+                && "https://tg.openprojectx.org".equalsIgnoreCase(origin)
+                && "org.openprojectx.messenger".equals(ApplicationLoader.applicationContext.getPackageName());
+            firebase=firebaseAvailable && ApplicationLoader.applicationContext
+                .getSharedPreferences("work-push",0).getBoolean("firebase",false);
+            if (firebase) registerPush();
+            else if (ntfyAvailable) enableNtfy();
+        });
+    }
+
+    private void enableNtfy() {
+        if (!live() || firebase || !ntfyAvailable) return;
+        int version=++pushVersion;
+        work(account,new JSONObject(Collections.singletonMap("op","ntfy")),result->{
+            if (version!=pushVersion || firebase) return;
+            ntfyReady=result!=null && result.optBoolean("ok");
+            if (ntfyReady) org.telegram.messenger.WorkSyncService.start(ApplicationLoader.applicationContext);
+            else AndroidUtilities.runOnUIThread(()->{if (version==pushVersion) enableNtfy();},15000);
+        });
+    }
+
+    public static long ntfySession() {
+        EnterpriseConnection c=active;
+        return c!=null && c.live() && c.ntfyReady ? c.wire.id() : 0;
+    }
+
+    public static void ntfyEvent(long session,String event) {
+        EnterpriseConnection c=active;
+        if (c==null || session!=c.wire.id()) return;
+        if ("revoked".equals(event)) c.expire();
+        else if ("register".equals(event)) c.enableNtfy();
+        else if ("sync".equals(event) || "open".equals(event)) recover();
+    }
+
+    public static boolean usesFirebase() {
+        EnterpriseConnection c=active;
+        return c!=null && c.firebase;
+    }
+
+    public static boolean canUseFirebase() {
+        EnterpriseConnection c=active;
+        return c!=null && c.firebaseAvailable;
+    }
+
+    public static boolean chooseFirebase(boolean enabled) {
+        EnterpriseConnection c=active;
+        if (c==null || !c.live() || (enabled ? !c.firebaseAvailable : !c.ntfyAvailable)) return false;
+        c.firebase=enabled;
+        c.pushVersion++;
+        ApplicationLoader.applicationContext.getSharedPreferences("work-push",0).edit()
+            .putBoolean("firebase",enabled).apply();
+        if(enabled) registerPush();
+        else c.enableNtfy();
+        return true;
+    }
+
     public static void registerPush() {
         EnterpriseConnection c=active;
-        if (c==null || !"https://tg.openprojectx.org".equalsIgnoreCase(c.origin)
+        if (c==null || !c.firebase || !"https://tg.openprojectx.org".equalsIgnoreCase(c.origin)
                 || !"org.openprojectx.messenger".equals(ApplicationLoader.applicationContext.getPackageName())) return;
         if(c.pushPending) return;
         c.pushPending=true;
@@ -295,7 +362,10 @@ public final class EnterpriseConnection {
                     com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken(),30,java.util.concurrent.TimeUnit.SECONDS);
                 if(!c.live()) return;
                 JSONObject q=new JSONObject().put("op","push").put("token",token);
-                work(c.account,q,result->c.pushResult(result!=null && result.optBoolean("ok")));
+                AndroidUtilities.runOnUIThread(()->{
+                    if (!c.live() || !c.firebase) { c.pushPending=false; return; }
+                    work(c.account,q,result->c.pushResult(result!=null && result.optBoolean("ok")));
+                });
             } catch(Exception failure) {
                 AndroidUtilities.runOnUIThread(()->c.pushResult(false));
             }
@@ -304,6 +374,10 @@ public final class EnterpriseConnection {
 
     private void pushResult(boolean ok) {
         pushPending=false;
+        if (ok && live() && firebase) {
+            ntfyReady=false;
+            org.telegram.messenger.WorkSyncService.stop(ApplicationLoader.applicationContext);
+        }
         if(!ok && live()) AndroidUtilities.runOnUIThread(()->{ if(live()) registerPush(); },300000);
     }
 

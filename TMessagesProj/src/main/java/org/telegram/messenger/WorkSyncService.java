@@ -14,8 +14,12 @@ import org.telegram.ui.LaunchActivity;
 /** Keep the enrolled session's live update listener running while the UI is in the background. */
 public final class WorkSyncService extends Service {
     private static final String CHANNEL = "work-session";
+    private org.telegram.tgnet.NtfyListener listener;
+    private long listening;
     public static void start(Context context) {
-        Intent intent = new Intent(context, WorkSyncService.class);
+        long session = org.telegram.tgnet.EnterpriseConnection.ntfySession();
+        if (session==0) return;
+        Intent intent = new Intent(context, WorkSyncService.class).putExtra("session",session);
         try {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent);
             else context.startService(intent);
@@ -38,10 +42,25 @@ public final class WorkSyncService extends Service {
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle("Work messages").setContentText("Listening for new messages")
             .setContentIntent(open).setOngoing(true).setSilent(true).build());
+            long session=intent==null?0:intent.getLongExtra("session",0);
+            if (session!=0) {
+                if (session!=listening || listener==null || !listener.isAlive()) {
+                    if (listener!=null) listener.close();
+                    listening=session;
+                    listener=new org.telegram.tgnet.NtfyListener(this,session);
+                    listener.start();
+                }
+                return START_REDELIVER_INTENT;
+            }
+            stopSelf(id);
         } catch (IllegalStateException | SecurityException unavailable) {
             stopSelf(id);
         }
         return START_NOT_STICKY;
+    }
+    @Override public void onDestroy() {
+        if (listener!=null) listener.close();
+        super.onDestroy();
     }
     @Override public void onTimeout(int startId,int fgsType) { stopSelf(); }
     @Override public IBinder onBind(Intent intent) { return null; }

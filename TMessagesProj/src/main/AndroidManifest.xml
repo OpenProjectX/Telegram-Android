@@ -517,8 +517,10 @@
         />
         <service android:name=".WorkRecovery"
             android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".WorkWakeReceiver" android:exported="false" />
         <service
             android:name=".WorkSyncService"
+            android:process=":workpush"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
         <service

@@ -71,6 +71,7 @@ import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 
 import java.util.ArrayList;
+import org.telegram.tgnet.EnterpriseConnection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -216,7 +217,7 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
 
         otherSectionRow = rowCount++;
         notificationsServiceRow = rowCount++;
-        notificationsServiceConnectionRow = rowCount++;
+        notificationsServiceConnectionRow = getUserConfig().enterprise ? -1 : rowCount++;
         androidAutoAlertRow = -1;
         repeatRow = rowCount++;
         resetSection2Row = rowCount++;
@@ -761,6 +762,14 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
                     }
                 }
             } else if (position == notificationsServiceRow) {
+                if (getUserConfig().enterprise) {
+                    if (EnterpriseConnection.chooseFirebase(!EnterpriseConnection.usesFirebase())) {
+                        adapter.notifyItemChanged(position);
+                    } else {
+                        android.widget.Toast.makeText(getParentActivity(),"This push service is unavailable on your work server.",android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                    return;
+                }
                 SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
                 enabled = preferences.getBoolean("pushService", getMessagesController().config.keepAliveService.get());
                 SharedPreferences.Editor editor = preferences.edit();
@@ -1029,7 +1038,13 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
                     } else if (position == androidAutoAlertRow) {
                         checkCell.setTextAndCheck("Android Auto", preferences.getBoolean("EnableAutoNotifications", false), true);
                     } else if (position == notificationsServiceRow) {
-                        checkCell.setTextAndValueAndCheck(getString("NotificationsService", R.string.NotificationsService), getString("NotificationsServiceInfo", R.string.NotificationsServiceInfo), preferences.getBoolean("pushService", getMessagesController().config.keepAliveService.get()), true, true);
+                        if (getUserConfig().enterprise) {
+                            checkCell.setTextAndValueAndCheck("Use Firebase instead of ntfy",
+                                EnterpriseConnection.canUseFirebase() ?
+                                "Off by default. Your work server uses private ntfy notifications." :
+                                "Your work server uses private ntfy notifications. Firebase is unavailable.",
+                                EnterpriseConnection.usesFirebase(),true,true);
+                        } else checkCell.setTextAndValueAndCheck(getString("NotificationsService", R.string.NotificationsService), getString("NotificationsServiceInfo", R.string.NotificationsServiceInfo), preferences.getBoolean("pushService", getMessagesController().config.keepAliveService.get()), true, true);
                     } else if (position == notificationsServiceConnectionRow) {
                         checkCell.setTextAndValueAndCheck(getString("NotificationsServiceConnection", R.string.NotificationsServiceConnection), getString("NotificationsServiceConnectionInfo", R.string.NotificationsServiceConnectionInfo), preferences.getBoolean("pushConnection", getMessagesController().config.backgroundConnection.get()), true, true);
                     } else if (position == badgeNumberShowRow) {
