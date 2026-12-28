@@ -9,7 +9,7 @@ administrator-issued access key. This app does not log into Telegram's network.
 Open People → Accounts to add a server, switch accounts or view notification
 diagnostics. Each account stores its encrypted enrollment in Android Keystore
 protected storage. The server controls expiry and can revoke an enrollment.
-Existing work installations retain their original encrypted file. Only use
+Build 14 and earlier use a different certificate. A clean install clears local data and requires signing in again. Only use
 trusted servers. Server operators can read the content of ordinary chats.
 
 Use New workspace to create a private team. Owners can long press the workspace

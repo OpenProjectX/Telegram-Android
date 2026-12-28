@@ -93,7 +93,7 @@ jobs:
             --ks-pass env:STORE_PASSWORD --out "$apk" unsigned.apk
           unset STORE_PASSWORD
           apksigner verify --print-certs "$apk" > certificate.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 57ee7f27288f2a2177d0889a481fb7581a5bed9cd33d7153a942ff8e0de2ce7f' certificate.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: f4ee663dbe8bbb8be5c8b275fc104035d2263cba0b370a687c5d94534715e5e0' certificate.txt
           sha256sum "$apk" > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
@@ -121,5 +121,5 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)" = "$GITHUB_SHA"
           gh release create "openprojectx-$GITHUB_RUN_NUMBER" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "OpenProjectX Android build $GITHUB_RUN_NUMBER" \
-            --notes "Universal ARM64 pilot for community access keys and enterprise LDAP or OIDC. Includes server discovery, multiple account slots, private workspaces, threads, mentions and ntfy. Existing enterprise installations retain their enrollment. Requires an OpenProjectX server. Source commit $GITHUB_SHA." \
+            --notes "Universal ARM64 pilot for community access keys and enterprise LDAP or OIDC. Includes server discovery, multiple account slots, private workspaces, threads, mentions and ntfy. New signing certificate. Build 14 and earlier cannot upgrade in place. Uninstalling clears local data and requires a new login. Requires an OpenProjectX server. Source commit $GITHUB_SHA." \
             OpenProjectX-arm64-v8a.apk SHA256SUMS
