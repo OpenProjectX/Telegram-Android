@@ -240,12 +240,14 @@ public final class EnterpriseActivity extends BaseFragment {
         });
     }
 
+    private boolean community;
     private void directoryLogin(String server) {
-        page(R.string.EnterpriseWorkTitle, LocaleController.formatString(R.string.EnterpriseWorkInfo, server), R.raw.utyan_passcode);
+        if (community) page(R.string.CommunityLogin,LocaleController.formatString(R.string.CommunityInfo, server),R.raw.utyan_passcode);
+        else page(R.string.EnterpriseWorkTitle, LocaleController.formatString(R.string.EnterpriseWorkInfo, server), R.raw.utyan_passcode);
         int version = screen;
         EditText name = field(R.string.Username, InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 24);
         name.setImeOptions(EditorInfo.IME_ACTION_NEXT);
-        EditText password = field(R.string.LoginPassword, InputType.TYPE_TEXT_VARIATION_PASSWORD, 12);
+        EditText password = field(community ? R.string.CommunityKey : R.string.LoginPassword, InputType.TYPE_TEXT_VARIATION_PASSWORD, 12);
         password.setSaveEnabled(false);
         name.setOnEditorActionListener((v, id, event) -> id == EditorInfo.IME_ACTION_NEXT && password.requestFocus());
         action(R.string.EnterpriseSignIn, password, () -> {
@@ -268,7 +270,7 @@ public final class EnterpriseActivity extends BaseFragment {
             AndroidUtilities.hideKeyboard(password);
             run(() -> {
                 try {
-                    enrolled(version, json(http(server + "/v1/session/ldap", null, payload, "application/json", false)));
+                    enrolled(version, json(http(server + (community ? "/v1/session/community" : "/v1/session/ldap"), null, payload, "application/json", false)));
                 } catch (Notice ex) {
                     ui(version, () -> error(getString(R.string.EnterpriseDenied)));
                 } finally {
@@ -287,7 +289,7 @@ public final class EnterpriseActivity extends BaseFragment {
         long expires = device.getLong("expires_at") * 1000L;
         ui(version, () -> {
             if (!(getParentActivity() instanceof LaunchActivity)) return;
-            String failure = EnterpriseConnection.login((LaunchActivity) getParentActivity(), origin, token, id, name, expires, device, files);
+            String failure = EnterpriseConnection.login((LaunchActivity) getParentActivity(), origin, token, id, name, expires, device, files, community);
             if (failure != null) error(failure);
             else preferences.edit().putString("origin", origin).apply();
         });
@@ -342,6 +344,8 @@ public final class EnterpriseActivity extends BaseFragment {
                 try (OutputStream out=h.getOutputStream()) {out.write(data);}
             }
             int code=h.getResponseCode();
+            if (code==404 && "/.well-known/openprojectx".equals(uri.getPath()))
+                return http(uri.resolve("/v1/config").toString(),null,null,null,false);
             if (poll && code==400) return bytes(h.getErrorStream(),65536);
             if (code==401) throw new Notice("Access denied or session expired. Go back and sign in again.");
             if (code<200 || code>=300) throw new Notice("Request failed (HTTP "+code+").");
@@ -371,11 +375,16 @@ public final class EnterpriseActivity extends BaseFragment {
         int version=screen;
         String selectedOrigin=origin;
         run(() -> {
-            JSONObject config=json(http(selectedOrigin+"/v1/config",null,null,null,false));
+            JSONObject config=json(http(selectedOrigin+"/.well-known/openprojectx",null,null,null,false));
+            if (config.has("schema_version") && config.getInt("schema_version")!=1)
+                throw new Notice("Update the app to use this server.");
+            community="community".equals(config.optString("profile"));
+            if (community != "community".equals(config.optString("auth")))
+                throw new Notice("Inconsistent server profile.");
             if(version!=screen)return;
             files=config.optBoolean("files",false);
             String method=config.optString("auth","oidc");
-            if ("ldap".equals(method)) {
+            if (community || "ldap".equals(method)) {
                 ui(version,()->directoryLogin(selectedOrigin));
                 return;
             }

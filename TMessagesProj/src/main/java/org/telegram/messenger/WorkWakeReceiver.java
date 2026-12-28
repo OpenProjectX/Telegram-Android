@@ -9,7 +9,7 @@ import org.telegram.tgnet.EnterpriseConnection;
 public final class WorkWakeReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         ApplicationLoader.postInitApplication();
-        EnterpriseConnection.ntfyEvent(intent.getLongExtra("session",0),intent.getStringExtra("event"));
+        EnterpriseConnection.ntfyEvent(intent.getIntExtra("slot",-1),intent.getLongExtra("session",0),intent.getStringExtra("event"));
         // Allow the asynchronous difference request to finish on a cold background start.
         PendingResult pending = goAsync();
         AndroidUtilities.runOnUIThread(pending::finish,7000);

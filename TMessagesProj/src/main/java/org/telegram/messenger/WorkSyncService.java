@@ -14,12 +14,17 @@ import org.telegram.ui.LaunchActivity;
 /** Keep the enrolled session's live update listener running while the UI is in the background. */
 public final class WorkSyncService extends Service {
     private static final String CHANNEL = "work-session";
-    private org.telegram.tgnet.NtfyListener listener;
-    private long listening;
+    private final long[] listening=new long[UserConfig.MAX_ACCOUNT_DEFAULT_COUNT];
+    private final org.telegram.tgnet.NtfyListener[] listeners=new org.telegram.tgnet.NtfyListener[listening.length];
     public static void start(Context context) {
-        long session = org.telegram.tgnet.EnterpriseConnection.ntfySession();
-        if (session==0) return;
-        Intent intent = new Intent(context, WorkSyncService.class).putExtra("session",session);
+        long[] sessions=new long[UserConfig.MAX_ACCOUNT_DEFAULT_COUNT];
+        boolean any=false;
+        for(int i=0;i<sessions.length;i++){
+            sessions[i]=org.telegram.tgnet.EnterpriseConnection.ntfySession(i);
+            any |= sessions[i]!=0;
+        }
+        if (!any) { stop(context); return; }
+        Intent intent = new Intent(context, WorkSyncService.class).putExtra("sessions",sessions);
         try {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent);
             else context.startService(intent);
@@ -42,13 +47,17 @@ public final class WorkSyncService extends Service {
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle("Work messages").setContentText("Listening for new messages")
             .setContentIntent(open).setOngoing(true).setSilent(true).build());
-            long session=intent==null?0:intent.getLongExtra("session",0);
-            if (session!=0) {
-                if (session!=listening || listener==null || !listener.isAlive()) {
-                    if (listener!=null) listener.close();
-                    listening=session;
-                    listener=new org.telegram.tgnet.NtfyListener(this,session);
-                    listener.start();
+            long[] sessions=intent==null?null:intent.getLongArrayExtra("sessions");
+            if (sessions!=null && sessions.length==listening.length) {
+                for (int i=0;i<sessions.length;i++){
+                    if (sessions[i]==listening[i] && listeners[i]!=null && listeners[i].isAlive()) continue;
+                    if (listeners[i]!=null) listeners[i].close();
+                    listeners[i]=null;
+                    listening[i]=sessions[i];
+                    if (sessions[i]!=0) {
+                        listeners[i]=new org.telegram.tgnet.NtfyListener(this,i,sessions[i]);
+                        listeners[i].start();
+                    }
                 }
                 return START_REDELIVER_INTENT;
             }
@@ -59,7 +68,7 @@ public final class WorkSyncService extends Service {
         return START_NOT_STICKY;
     }
     @Override public void onDestroy() {
-        if (listener!=null) listener.close();
+        for (org.telegram.tgnet.NtfyListener listener:listeners) if (listener!=null) listener.close();
         super.onDestroy();
     }
     @Override public void onTimeout(int startId,int fgsType) { stopSelf(); }

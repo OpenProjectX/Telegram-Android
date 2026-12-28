@@ -14,14 +14,16 @@ import javax.net.ssl.HttpsURLConnection;
 public final class NtfyListener extends Thread {
     private final Context context;
     private final long session;
+    private final int slot;
     private final Random jitter = new Random();
     private volatile boolean stopped;
     private volatile HttpsURLConnection stream;
 
-    public NtfyListener(Context context, long session) {
+    public NtfyListener(Context context, int slot, long session) {
         super("work-ntfy");
         this.context = context;
         this.session = session;
+        this.slot=slot;
     }
 
     public void close() {
@@ -33,7 +35,7 @@ public final class NtfyListener extends Thread {
 
     private void signal(String event) {
         if (!stopped) context.sendBroadcast(new Intent(context, WorkWakeReceiver.class)
-            .putExtra("event", event).putExtra("session", session));
+            .putExtra("slot",slot).putExtra("event", event).putExtra("session", session));
     }
 
     // Bound every line, including responses from a user-specified work server.
@@ -52,7 +54,8 @@ public final class NtfyListener extends Thread {
         long delay = 1000;
         while (!stopped) {
             try {
-                JSONObject record = WorkVault.load();
+                JSONObject record = WorkVault.load(slot);
+                if (slot!=record.getInt("slot")) return;
                 JSONObject device = record.getJSONObject("device");
                 if (session != device.getLong("session_id")) return;
                 if (System.currentTimeMillis()/1000 >= device.getLong("expires_at")) {

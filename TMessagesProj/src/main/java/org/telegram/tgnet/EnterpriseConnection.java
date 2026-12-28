@@ -23,8 +23,17 @@ import javax.net.ssl.HttpsURLConnection;
 /** Account-scoped boxed TL transport. Private requests never enter native_sendRequest. */
 public final class EnterpriseConnection {
     private static final ExecutorService io = Executors.newSingleThreadExecutor();
-    private static volatile EnterpriseConnection active;
-    private final int account;
+    private static final java.util.concurrent.ConcurrentMap<Integer,EnterpriseConnection> accounts = new java.util.concurrent.ConcurrentHashMap<>();
+    private boolean community, teams;
+    public static boolean supportsTeams(int slot) {
+        EnterpriseConnection c=accounts.get(slot);
+        return c!=null && c.teams;
+    }
+    public static boolean community(int slot) {
+        EnterpriseConnection c=accounts.get(slot);
+        return c!=null && c.community;
+    }
+    final int account;
     private final String origin;
     private final String token;
     private final long expires;
@@ -33,7 +42,7 @@ public final class EnterpriseConnection {
     private volatile boolean allowGroups;
     private final WorkUploads uploads;
     static final ExecutorService transfers = Executors.newFixedThreadPool(2);
-    private static final ExecutorService listener = Executors.newSingleThreadExecutor();
+    private static final ExecutorService listener = Executors.newFixedThreadPool(UserConfig.MAX_ACCOUNT_COUNT);
 
     private EnterpriseConnection(int slot, String server, String bearer, long deadline, WorkSession session) {
         wire = session;
@@ -45,7 +54,7 @@ public final class EnterpriseConnection {
     }
 
     public static String serverFor(int slot) {
-        EnterpriseConnection connection = active;
+        EnterpriseConnection connection = accounts.get(slot);
         return connection != null && connection.account == slot ? connection.origin : null;
     }
 
@@ -60,21 +69,30 @@ public final class EnterpriseConnection {
     }
 
     public static void restore() {
-        if (active!=null) return;
+        if (!accounts.isEmpty()) return;
         if (android.os.Build.VERSION.SDK_INT>=28 && !android.app.Application.getProcessName()
                 .equals(ApplicationLoader.applicationContext.getPackageName())) return;
+        WorkVault.locateLegacy();
+        int preferred=ApplicationLoader.applicationContext.getSharedPreferences("work-owner",0).getInt("selected",UserConfig.selectedAccount);
+        for(int slot=0;slot<UserConfig.MAX_ACCOUNT_DEFAULT_COUNT;slot++) restoreSlot(slot);
+        if (accounts.containsKey(preferred)) UserConfig.selectedAccount=preferred;
+    }
+
+    private static void restoreSlot(int slot) {
         try {
-            JSONObject record=WorkVault.load();
+            JSONObject record=WorkVault.load(slot);
+            if (record.getInt("slot")!=slot) return;
             JSONObject device=record.getJSONObject("device");
-            int slot=record.getInt("slot");
+
             long expires=device.getLong("expires_at")*1000L;
             if (expires<=System.currentTimeMillis()) {
-                WorkVault.clear();
+                WorkVault.clear(slot);
                 return;
             }
             EnterpriseConnection c=new EnterpriseConnection(slot,record.getString("origin"),
                 device.getString("api_token"),expires,new WorkSession(device));
-            if (!WorkVault.ownsStorage(c.wire.id())) return;
+            if (!WorkVault.ownsStorage(slot,c.wire.id())) return;
+            c.community=record.optBoolean("community");
             c.files=record.getBoolean("files");
             TLRPC.TL_user user=identity(device.getLong("user_id"),device.getString("display_name"));
             UserConfig config=UserConfig.getInstance(slot);
@@ -83,9 +101,9 @@ public final class EnterpriseConnection {
             config.syncContacts=false;
             config.setCurrentUser(user);
             UserConfig.selectedAccount=slot;
-            active=c;
+            accounts.put(slot,c);
             AndroidUtilities.runOnUIThread(()->{
-                if (active!=c) return;
+                if (accounts.get(c.account)!=c) return;
                 c.start();
                 MessagesController.getInstance(slot).loadDialogs(0,0,50,false);
             });
@@ -95,14 +113,18 @@ public final class EnterpriseConnection {
     }
 
     public static boolean recover() {
-        EnterpriseConnection c=active;
+        boolean live=false;
+        for (EnterpriseConnection c:accounts.values()) live |= recover(c);
+        return live;
+    }
+    private static boolean recover(EnterpriseConnection c) {
         if (c==null) return false;
         if (System.currentTimeMillis()>=c.expires) {
             AndroidUtilities.runOnUIThread(c::expire);
             return false;
         }
         Utilities.stageQueue.postRunnable(()->{
-            if (active==c) MessagesController.getInstance(c.account).getDifference();
+            if (accounts.get(c.account)==c) MessagesController.getInstance(c.account).getDifference();
         });
         return true;
     }
@@ -114,14 +136,17 @@ public final class EnterpriseConnection {
         AndroidUtilities.runOnUIThread(this::poll, 1000);
     }
 
-    public static String login(LaunchActivity parent, String origin, String token, long id, String name, long expires, org.json.JSONObject device, boolean files) {
+    public static String login(LaunchActivity parent, String origin, String token, long id, String name, long expires, org.json.JSONObject device, boolean files, boolean community) {
         if (expires <= System.currentTimeMillis() || id <= 0 || !token.matches("[0-9a-f]{64}")) {
             return "The server did not issue a valid session.";
         }
-        if (active != null) return "Sign out of your private account before changing servers.";
+        for (EnterpriseConnection existing:accounts.values()) {
+            if (origin.equals(existing.origin) && UserConfig.getInstance(existing.account).getClientUserId()==id)
+                return "This account is already connected.";
+        }
         int slot = -1;
         for (int i = UserConfig.MAX_ACCOUNT_DEFAULT_COUNT - 1; i >= 0; --i) {
-            if (i != UserConfig.selectedAccount && !UserConfig.isValidAccount(i)) {
+            if (i != UserConfig.selectedAccount && !UserConfig.isValidAccount(i) && !WorkVault.occupied(i)) {
                 slot = i;
                 break;
             }
@@ -137,8 +162,9 @@ public final class EnterpriseConnection {
             return "This server does not support the required MTProto layer.";
         }
         connection.files = files;
+        connection.community=community;
         try {
-            WorkVault.create(new JSONObject().put("device", device).put("origin", origin)
+            WorkVault.create(slot,new JSONObject().put("community",community).put("device", device).put("origin", origin)
                 .put("slot",slot).put("files",files));
         } catch (Exception failure) {
             io.execute(()->{
@@ -146,7 +172,7 @@ public final class EnterpriseConnection {
             });
             return "Unable to save the work account securely. Unlock this device and try again.";
         }
-        active = connection;
+        accounts.put(slot,connection);
         config.enterprise = true;
         ConnectionsManager.getInstance(slot).checkConnection();
         TLRPC.TL_user user = identity(id,name);
@@ -156,7 +182,7 @@ public final class EnterpriseConnection {
         storage.cleanup(true);
         // A kill while switching employees must never restore against the previous cache.
         storage.getStorageQueue().postRunnable(()->{
-            if (connection.live()) WorkVault.ready(connection.wire.id());
+            if (connection.live()) WorkVault.ready(connection.account,connection.wire.id());
         });
         // Offsets can outlive the in-memory credential across process restarts.
         for (int folder = 0; folder <= 1; folder++) {
@@ -179,19 +205,19 @@ public final class EnterpriseConnection {
     }
 
     private void poll() {
-        if (active != this) return;
+        if (accounts.get(account) != this) return;
         if (System.currentTimeMillis() >= expires) {
             expire();
             return;
         }
         if (UserConfig.selectedAccount == account) {
             Utilities.stageQueue.postRunnable(() -> {
-                if (active == this) MessagesController.getInstance(account).getDifference();
+                if (accounts.get(account) == this) MessagesController.getInstance(account).getDifference();
             });
         }
         // A separate TLS wait does not block sends on the ordered MTProto writer.
         listener.execute(() -> {
-            if (active != this) return;
+            if (accounts.get(account) != this) return;
             int delay = 450;
             try {
                 SerializedData wait = new SerializedData();
@@ -207,19 +233,19 @@ public final class EnterpriseConnection {
     }
 
     private void expire() {
-        if (active == this) MessagesController.getInstance(account).performLogout(2);
+        if (accounts.get(account) == this) MessagesController.getInstance(account).performLogout(2);
     }
 
     public static void logout(int slot) {
-        EnterpriseConnection connection = active;
+        EnterpriseConnection connection = accounts.get(slot);
         if (connection == null || connection.account != slot) return;
-        active = null;
-        WorkVault.clear();
-        ApplicationLoader.applicationContext.getSharedPreferences("work-push",0).edit().clear().apply();
+        accounts.remove(slot,connection);
+        WorkVault.clear(slot);
+        ApplicationLoader.applicationContext.getSharedPreferences("work-push"+WorkVault.suffix(slot),0).edit().clear().apply();
         connection.uploads.clear();
         org.telegram.messenger.WorkThumbnail.clear();
-        org.telegram.messenger.WorkRecovery.schedule(false);
-        org.telegram.messenger.WorkSyncService.stop(ApplicationLoader.applicationContext);
+        org.telegram.messenger.WorkRecovery.schedule(!accounts.isEmpty());
+        org.telegram.messenger.WorkSyncService.start(ApplicationLoader.applicationContext);
         AndroidUtilities.runOnUIThread(() -> ConnectionsManager.getInstance(slot).checkConnection(), 100);
         io.execute(() -> {
             try { connection.post("/v1/logout", new byte[]{123,125}); }
@@ -227,7 +253,7 @@ public final class EnterpriseConnection {
         });
     }
 
-    boolean live() {return active==this && System.currentTimeMillis()<expires;}
+    boolean live() {return accounts.get(account)==this && System.currentTimeMillis()<expires;}
 
     byte[] post(String path, byte[] request) throws Exception {
         HttpsURLConnection h = (HttpsURLConnection) new URL(origin + path).openConnection();
@@ -261,12 +287,12 @@ public final class EnterpriseConnection {
     }
 
     public static boolean canCreateGroups(int slot) {
-        EnterpriseConnection c=active;
+        EnterpriseConnection c=accounts.get(slot);
         return c!=null && c.account==slot && c.allowGroups;
     }
 
     public static boolean hasFiles(int slot) {
-        EnterpriseConnection c=active;
+        EnterpriseConnection c=accounts.get(slot);
         return c!=null && c.account==slot && c.files;
     }
 
@@ -281,13 +307,14 @@ public final class EnterpriseConnection {
                 AndroidUtilities.runOnUIThread(this::discoverPush,15000);
                 return;
             }
+            teams=policy.optBoolean("workspaces");
             allowGroups=policy.optBoolean("create_groups");
             ntfyAvailable=policy.optBoolean("ntfy");
             firebaseAvailable=policy.optBoolean("firebase")
                 && "https://tg.openprojectx.org".equalsIgnoreCase(origin)
                 && "org.openprojectx.messenger".equals(ApplicationLoader.applicationContext.getPackageName());
             firebase=firebaseAvailable && ApplicationLoader.applicationContext
-                .getSharedPreferences("work-push",0).getBoolean("firebase",false);
+                .getSharedPreferences("work-push"+WorkVault.suffix(account),0).getBoolean("firebase",false);
             if (firebase) registerPush();
             else if (ntfyAvailable) enableNtfy();
         });
@@ -304,35 +331,43 @@ public final class EnterpriseConnection {
         });
     }
 
-    public static long ntfySession() {
-        EnterpriseConnection c=active;
+    public static long ntfySession(int slot) {
+        EnterpriseConnection c=accounts.get(slot);
         return c!=null && c.live() && c.ntfyReady ? c.wire.id() : 0;
     }
 
-    public static void ntfyEvent(long session,String event) {
-        EnterpriseConnection c=active;
+    public static void ntfyEvent(int slot,long session,String event) {
+        EnterpriseConnection c=accounts.get(slot);
         if (c==null || session!=c.wire.id()) return;
         if ("revoked".equals(event)) c.expire();
         else if ("register".equals(event)) c.enableNtfy();
-        else if ("sync".equals(event) || "open".equals(event)) recover();
+        else if ("sync".equals(event) || "open".equals(event)) {
+            recover(c);
+            if ("sync".equals(event)) {
+                work(slot,new JSONObject(Collections.singletonMap("op","wake_received")),ignored->{});
+            }
+        }
     }
 
     public static boolean usesFirebase() {
-        EnterpriseConnection c=active;
+        int slot=UserConfig.selectedAccount;
+        EnterpriseConnection c=accounts.get(slot);
         return c!=null && c.firebase;
     }
 
     public static boolean canUseFirebase() {
-        EnterpriseConnection c=active;
+        int slot=UserConfig.selectedAccount;
+        EnterpriseConnection c=accounts.get(slot);
         return c!=null && c.firebaseAvailable;
     }
 
     public static boolean chooseFirebase(boolean enabled) {
-        EnterpriseConnection c=active;
+        int slot=UserConfig.selectedAccount;
+        EnterpriseConnection c=accounts.get(slot);
         if (c==null || !c.live() || (enabled ? !c.firebaseAvailable : !c.ntfyAvailable)) return false;
         c.firebase=enabled;
         c.pushVersion++;
-        ApplicationLoader.applicationContext.getSharedPreferences("work-push",0).edit()
+        ApplicationLoader.applicationContext.getSharedPreferences("work-push"+WorkVault.suffix(slot),0).edit()
             .putBoolean("firebase",enabled).apply();
         if(enabled) registerPush();
         else c.enableNtfy();
@@ -340,7 +375,9 @@ public final class EnterpriseConnection {
     }
 
     public static void registerPush() {
-        EnterpriseConnection c=active;
+        for (EnterpriseConnection c:accounts.values()) registerPush(c);
+    }
+    private static void registerPush(EnterpriseConnection c) {
         if (c==null || !c.firebase || !"https://tg.openprojectx.org".equalsIgnoreCase(c.origin)
                 || !"org.openprojectx.messenger".equals(ApplicationLoader.applicationContext.getPackageName())) return;
         if(c.pushPending) return;
@@ -376,7 +413,7 @@ public final class EnterpriseConnection {
         pushPending=false;
         if (ok && live() && firebase) {
             ntfyReady=false;
-            org.telegram.messenger.WorkSyncService.stop(ApplicationLoader.applicationContext);
+            org.telegram.messenger.WorkSyncService.start(ApplicationLoader.applicationContext);
         }
         if(!ok && live()) AndroidUtilities.runOnUIThread(()->{ if(live()) registerPush(); },300000);
     }
@@ -391,7 +428,7 @@ public final class EnterpriseConnection {
     }
 
     public static void transfer(int slot,long peer,android.net.Uri uri,String file,int parts,Consumer<Boolean> done) {
-        EnterpriseConnection c=active;
+        EnterpriseConnection c=accounts.get(slot);
         if(c==null || c.account!=slot || !c.files) return;
         if(file==null) {
             c.uploads.enqueue(peer,uri,done);
@@ -425,12 +462,12 @@ public final class EnterpriseConnection {
                 ok=true;
             } catch(Exception ignored) { }
             boolean success=ok;
-            AndroidUtilities.runOnUIThread(()->{ if(active==c) done.accept(success); });
+            AndroidUtilities.runOnUIThread(()->{ if(accounts.get(c.account)==c) done.accept(success); });
         });
     }
 
     public static void preview(int slot,long peer,int message,Consumer<android.graphics.Bitmap> done) {
-        EnterpriseConnection c=active;
+        EnterpriseConnection c=accounts.get(slot);
         if(c==null || c.account!=slot || !c.files) return;
         try {
             JSONObject q=new JSONObject().put("op","preview").put("peer",peer).put("message",message);
@@ -466,10 +503,10 @@ public final class EnterpriseConnection {
     }
 
     public static void work(int slot, JSONObject request, Consumer<JSONObject> callback) {
-        EnterpriseConnection session = active;
+        EnterpriseConnection session = accounts.get(slot);
         if (session == null || session.account != slot) return;
         io.execute(() -> {
-            if (active != session) return;
+            if (accounts.get(slot) != session) return;
             JSONObject response;
             try {
                 response = session.call(request);
@@ -478,7 +515,7 @@ public final class EnterpriseConnection {
             }
             JSONObject delivered = response;
             AndroidUtilities.runOnUIThread(() -> {
-                if (active == session) callback.accept(delivered);
+                if (accounts.get(slot) == session) callback.accept(delivered);
             });
         });
     }
@@ -509,9 +546,9 @@ public final class EnterpriseConnection {
     }
 
     static void send(int slot, TLObject request, RequestDelegate callback, RequestDelegateTimestamp timed) {
-        EnterpriseConnection connection = active;
+        EnterpriseConnection connection = accounts.get(slot);
         RequestDelegate complete = (result, failure) -> Utilities.stageQueue.postRunnable(() -> {
-            if (connection != active) return;
+            if (connection != accounts.get(slot)) return;
             if (callback != null) callback.run(result, failure);
             else if (timed != null) timed.run(result, failure, System.currentTimeMillis());
             else if (result instanceof TLRPC.Updates)
@@ -527,7 +564,7 @@ public final class EnterpriseConnection {
             return;
         }
         io.execute(() -> {
-            if (active != connection) return;
+            if (accounts.get(slot) != connection) return;
             try {
                 SerializedData data = new SerializedData();
                 request.serializeToStream(data);
@@ -540,7 +577,7 @@ public final class EnterpriseConnection {
     }
 
     private void dispatch(TLObject request,byte[] payload,RequestDelegate complete,int attempt) {
-        if (active != this) return;
+        if (accounts.get(account) != this) return;
         if (System.currentTimeMillis()>=expires) {
             AndroidUtilities.runOnUIThread(this::expire);
             return;

@@ -1,10 +1,22 @@
 # OpenProjectX Android
 
-This build connects only to an enterprise server. Enter an approved hostname such as tg.openprojectx.org at launch. Verify the HTTPS origin, then use your work LDAP credentials or approve your organization's OIDC device code. No phone number or personal Telegram account is used.
+One ARM64 package connects to community and enterprise servers. Enter an HTTPS
+host and verify the origin. The app discovers the profile at
+`/.well-known/openprojectx`, falling back to the older `/v1/config` on HTTP 404.
+Enterprise servers offer LDAP or OIDC. Community servers use a username and
+administrator-issued access key. This app does not log into Telegram's network.
 
-Open People to browse departments, search employees or create a group. Tap a name to chat and long-press to see profile details. Use the paperclip to send or save private files and images. See the [server protocol and feature limits](https://github.com/OpenProjectX/tg-rs/blob/master/docs/workspace.md). Messages use MTProto 2.0 over HTTPS with the work.request extension. Enrollment, update hints and file transfer use separate TLS endpoints.
+Open People → Accounts to add a server, switch accounts or view notification
+diagnostics. Each account stores its encrypted enrollment in Android Keystore
+protected storage. The server controls expiry and can revoke an enrollment.
+Existing work installations retain their original encrypted file. Only use
+trusted servers. Server operators can read the content of ordinary chats.
 
-Tokens are held in memory. Telegram can cache account data locally. After expiry or a process restart, sign in again. Use only a trusted server. The server operator can read private messages.
+Use New workspace to create a private team. Owners can long press the workspace
+to create a channel with the same members. Reply to messages to start threads.
+In a community, enter an exact username and long press a result to save a contact.
+See the [server guide](https://github.com/OpenProjectX/tg-rs/blob/master/docs/universal.md)
+for server roles, capabilities and deployment limits.
 
 ## ARM64 APK
 

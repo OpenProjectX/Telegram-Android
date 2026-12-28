@@ -12175,11 +12175,14 @@
     <string name="AdsInfoCompactLaunchTitle">Easy to Launch</string>
     <string name="AdsInfoCompactLaunchText">Anyone can launch ads — even with minimal budgets.</string>
     <string name="AdsInfoCompactButton">Launch your Ad</string>
-    <string name="EnterpriseServer">Work server</string>
+    <string name="EnterpriseServer">Messaging server</string>
     <string name="EnterpriseUseServer">Use a custom server</string>
     <string name="EnterpriseServerHint">Server address</string>
-    <string name="EnterpriseServerInfo">Enter the server address provided by your organization.</string>
-    <string name="EnterprisePrivacy">Your organization manages this server and can access messages and files. Never enter a Telegram login code here.</string>
+    <string name="EnterpriseServerInfo">Enter the address of your community or work server.</string>
+    <string name="EnterprisePrivacy">The server operator can access messages and files. Never enter a Telegram login code here.</string>
+    <string name="CommunityLogin">Join your community</string>
+    <string name="CommunityInfo">Use your username and access key for %1$s</string>
+    <string name="CommunityKey">Access key</string>
     <string name="EnterpriseWorkTitle">Sign in to your organization</string>
     <string name="EnterpriseWorkInfo">Use your work credentials for %1$s</string>
     <string name="EnterpriseSignIn">Sign in</string>

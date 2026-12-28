@@ -23,7 +23,10 @@ import java.util.function.Consumer;
 /** The picker and the People tab use the same server-side work directory. */
 public final class WorkDirectory extends UniversalFragment {
     private final boolean tab;
-    private boolean creating, more, busy, failed;
+    private boolean creating, more, busy, failed, space;
+    private boolean personal() { return EnterpriseConnection.community(currentAccount); }
+    private boolean teams() { return EnterpriseConnection.supportsTeams(currentAccount); }
+    private WorkDirectory createWorkspace() { creating=space=true; return this; }
     private int version;
     private String query = "", department = "";
     private final LinkedHashSet<Long> selected = new LinkedHashSet<>();
@@ -32,7 +35,7 @@ public final class WorkDirectory extends UniversalFragment {
 
     public WorkDirectory(boolean tab) { this.tab = tab; }
     public WorkDirectory createGroup() { creating = true; return this; }
-    @Override protected CharSequence getTitle() { return creating ? "New group" : "People"; }
+    @Override protected CharSequence getTitle() { return space ? "New workspace" : creating ? "New group" : personal() ? "Contacts" : "People"; }
 
     @Override public View createView(Context context) {
         View view = super.createView(context);
@@ -49,7 +52,7 @@ public final class WorkDirectory extends UniversalFragment {
                     AndroidUtilities.cancelRunOnUIThread(refresh);
                     AndroidUtilities.runOnUIThread(refresh,250);
                 }
-            }).setSearchFieldHint("Name, work email or message");
+            }).setSearchFieldHint(personal()?"Exact username or message":"Name, work email or message");
         return view;
     }
 
@@ -110,15 +113,33 @@ public final class WorkDirectory extends UniversalFragment {
     @Override protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         if (failed) items.add(UItem.asButton(-1,"Could not load. Tap to retry"));
         if (query.isEmpty()) {
-            if (EnterpriseConnection.canCreateGroups(currentAccount)) items.add(UItem.asButton(-2,R.drawable.outline_groups_24,creating ? "Create group ("+selected.size()+")" : "New group"));
-            items.add(UItem.asButton(-3,R.drawable.msg_contacts,"Departments",department.isEmpty()?"All":department));
+            if (EnterpriseConnection.canCreateGroups(currentAccount)) items.add(UItem.asButton(-2,R.drawable.outline_groups_24,creating ? (space?"Create workspace (":"Create group (")+selected.size()+")" : "New group"));
+            if (!creating) {
+                items.add(UItem.asButton(-5,"Accounts",android.net.Uri.parse(EnterpriseConnection.serverFor(currentAccount)==null?"":EnterpriseConnection.serverFor(currentAccount)).getAuthority()));
+                if (teams()) {
+                    items.add(UItem.asButton(-6,"Threads"));
+                    items.add(UItem.asButton(-7,"Mentions"));
+                    if (EnterpriseConnection.canCreateGroups(currentAccount)) items.add(UItem.asButton(-8,"New workspace"));
+                }
+            }
+            if (!personal()) items.add(UItem.asButton(-3,R.drawable.msg_contacts,"Departments",department.isEmpty()?"All":department));
         }
-        if (!groups.isEmpty()) items.add(UItem.asHeader("Groups"));
+        if (!groups.isEmpty()) items.add(UItem.asHeader(teams()?"Workspaces and groups":"Groups"));
         for (int i=0;i<groups.size();i++) {
             JSONObject g=groups.get(i);
-            items.add(UItem.asButton(-100-i,g.optString("title"),g.optInt("unread")>0?g.optString("unread"):""));
+            String label=g.optString("title");
+            if (g.optBoolean("space")) {
+                if (g.isNull("parent")) label="▣  "+label;
+                else {
+                    for(JSONObject parent:groups) if(parent.optLong("peer")==g.optLong("parent")) {
+                        label=parent.optString("title")+"  /  #"+label;
+                        break;
+                    }
+                }
+            }
+            items.add(UItem.asButton(-100-i,label,g.optInt("unread")>0?g.optString("unread"):""));
         }
-        items.add(UItem.asHeader("People"));
+        items.add(UItem.asHeader(personal()?"Contacts":"People"));
         for (int i=0;i<people.size();i++) {
             JSONObject person=people.get(i);
             String label=person.optString("name");
@@ -137,7 +158,7 @@ public final class WorkDirectory extends UniversalFragment {
         }
         if (busy) items.add(UItem.asShadow("Loading…"));
         else if (more) items.add(UItem.asButton(-4,"Show more"));
-        else if (people.isEmpty() && !failed) items.add(UItem.asShadow("No colleagues found"));
+        else if (people.isEmpty() && !failed) items.add(UItem.asShadow(personal()?"Search by exact username. Long press to manage contacts.":"No colleagues found"));
         if (!hits.isEmpty()) items.add(UItem.asHeader("Messages"));
         for (int i=0;i<hits.size();i++) {
             JSONObject h=hits.get(i);
@@ -172,12 +193,12 @@ public final class WorkDirectory extends UniversalFragment {
         }
         EditText title=new EditText(getContext());
         title.setSingleLine(true);
-        title.setHint("Group name");
+        title.setHint(space?"Workspace name":"Group name");
         title.setTextColor(getThemedColor(org.telegram.ui.ActionBar.Theme.key_dialogTextBlack));
-        showDialog(new AlertDialog.Builder(getContext()).setTitle("New group").setView(title)
+        showDialog(new AlertDialog.Builder(getContext()).setTitle(space?"New workspace":"New group").setView(title)
             .setPositiveButton("Create",(d,which)->{
                 String name=title.getText().toString().trim();
-                if (!name.isEmpty()) call(request("create","title",name,"members",new JSONArray(selected)),
+                if (!name.isEmpty()) call(request(space?"new_space":"create","title",name,"members",new JSONArray(selected)),
                     result -> open(result.optLong("peer"),name,0,result.optInt("participants",selected.size()+1)));
             }).setNegativeButton("Cancel",null).create());
     }
@@ -221,6 +242,10 @@ public final class WorkDirectory extends UniversalFragment {
             if (creating) nameGroup(); else presentFragment(new WorkDirectory(false).createGroup());
         } else if (id==-3) departments();
         else if (id==-4) load(true);
+        else if (id==-5) accounts();
+        else if (id==-6) activity("threads",0,0);
+        else if (id==-7) activity("mentions",0,0);
+        else if (id==-8) presentFragment(new WorkDirectory(false).createWorkspace());
         else if (id<=-1000) {
             JSONObject hit=hits.get(-1000-id);
             open(hit.optLong("peer"),hit.optString("name"),hit.optInt("id"));
@@ -237,9 +262,72 @@ public final class WorkDirectory extends UniversalFragment {
         }
     }
 
+    private void accounts() {
+        ArrayList<String> names=new ArrayList<>();
+        ArrayList<Integer> slots=new ArrayList<>();
+        for(int i=0;i<org.telegram.messenger.UserConfig.MAX_ACCOUNT_DEFAULT_COUNT;i++) {
+            String server=EnterpriseConnection.serverFor(i);
+            if(server==null) continue;
+            slots.add(i);
+            names.add((i==currentAccount?"✓  ":"")+org.telegram.messenger.UserConfig.getInstance(i).getCurrentUser().first_name+"  ·  "+android.net.Uri.parse(server).getAuthority());
+        }
+        if(slots.size()<org.telegram.messenger.UserConfig.MAX_ACCOUNT_DEFAULT_COUNT) names.add("Add account");
+        names.add("Notification diagnostics");
+        showDialog(new AlertDialog.Builder(getContext()).setTitle("Accounts").setItems(names.toArray(new String[0]),(d,i)->{
+            if(i<slots.size()) ((LaunchActivity)getParentActivity()).switchToAccount(slots.get(i),true);
+            else if(i<names.size()-1) presentFragment(new EnterpriseActivity());
+            else call(request("diagnostics"),v -> showDialog(new AlertDialog.Builder(getContext()).setTitle("Notifications")
+                .setMessage("Registered provider: "+v.optString("provider")+"\nDelivery pending: "+v.optBoolean("pending")+"\nAttempts: "+v.optInt("attempts")+"\nLast ntfy receipt: "+(v.isNull("last_wake")?"None":java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(v.optLong("last_wake")*1000L))))
+                .setPositiveButton("OK",null).create()));
+        }).create());
+    }
+
+    private void activity(String op,long peer,int root) {
+        JSONObject q=peer==0 ? request(op): request(op,"peer",peer,"root",root);
+        call(q,v->{
+            ArrayList<JSONObject> rows=new ArrayList<>();
+            add(rows,v);
+            String[] names=new String[rows.size()];
+            for(int i=0;i<rows.size();i++) names[i]=rows.get(i).optString("name")+"  ·  "+rows.get(i).optString("body");
+            AlertDialog.Builder dialog=new AlertDialog.Builder(getContext()).setTitle(op.equals("mentions")?"Mentions":"Threads");
+            if (rows.isEmpty()) dialog.setMessage("No recent messages");
+            else dialog.setItems(names,(d,i)->{
+                JSONObject m=rows.get(i);
+                if (op.equals("threads")) activity("thread",m.optLong("peer"),m.optInt("root"));
+                else open(m.optLong("peer"),m.optString("name"),m.optInt("id"));
+            });
+            showDialog(dialog.setNegativeButton("Close",null).create());
+        });
+    }
+
+    private void channel(JSONObject group) {
+        EditText title=new EditText(getContext());
+        title.setSingleLine(true);
+        title.setHint("Channel name");
+        title.setTextColor(getThemedColor(org.telegram.ui.ActionBar.Theme.key_dialogTextBlack));
+        showDialog(new AlertDialog.Builder(getContext()).setTitle("New channel in "+group.optString("title")).setView(title)
+            .setPositiveButton("Create",(d,w)->{
+                String name=title.getText().toString().trim();
+                if (!name.isEmpty()) call(request("channel","title",name,"parent",group.optLong("peer")),
+                    result->open(result.optLong("peer"),name,0,result.optInt("participants")));
+            }).setNegativeButton("Cancel",null).create());
+    }
+
     @Override protected boolean onLongClick(UItem item,View view,int position,float x,float y) {
+        if (item.id<=-100 && item.id>-1000 && -100-item.id<groups.size()) {
+            JSONObject group=groups.get(-100-item.id);
+            if (group.optBoolean("space") && group.isNull("parent") && group.optBoolean("owner")) {
+                channel(group);
+                return true;
+            }
+        }
         if (item.id<=0 || item.id>people.size()) return false;
         JSONObject p=people.get(item.id-1);
+        if(personal()){
+            showDialog(new AlertDialog.Builder(getContext()).setTitle(p.optString("name"))
+                .setItems(new String[]{"Add contact","Remove contact"},(d,index)->call(request("contact","user",p.optLong("id"),"remove",index==1),ok->load(false))).create());
+            return true;
+        }
         StringBuilder info=new StringBuilder();
         for(String key:new String[]{"title","department","email","handle"}) {
             String value=p.optString(key);

@@ -24,12 +24,12 @@ final class WorkUploads {
     private static final int CHUNK=1024*1024;
     private final EnterpriseConnection session;
     private final ContentResolver resolver=ApplicationLoader.applicationContext.getContentResolver();
-    private final SharedPreferences queue=ApplicationLoader.applicationContext
-        .getSharedPreferences("work-uploads",Context.MODE_PRIVATE);
+    private final SharedPreferences queue;
     private final String owner;
 
     WorkUploads(EnterpriseConnection session,long sessionId) {
         this.session=session;
+        queue=ApplicationLoader.applicationContext.getSharedPreferences("work-uploads"+WorkVault.suffix(session.account),Context.MODE_PRIVATE);
         owner=Long.toHexString(sessionId)+":";
     }
 

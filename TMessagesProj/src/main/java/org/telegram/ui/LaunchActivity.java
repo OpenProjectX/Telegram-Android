@@ -1229,6 +1229,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
         ConnectionsManager.getInstance(currentAccount).setAppPaused(true, false);
         UserConfig.selectedAccount = account;
+        getSharedPreferences("work-owner",0).edit().putInt("selected",account).apply();
         UserConfig.getInstance(0).saveConfig(false);
 
         checkCurrentAccount();

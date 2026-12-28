@@ -22,7 +22,7 @@ final class WorkSession {
         String id = Long.toHexString(keyId);
         int start = prefs.getInt(id,1);
         if (start < 1 || start > Integer.MAX_VALUE-8192 ||
-                !prefs.edit().clear().putInt(id,start+8192).commit()) throw new IOException();
+                !prefs.edit().putInt(id,start+8192).commit()) throw new IOException();
         sequence=start;
         reserved=start+8192;
     }
