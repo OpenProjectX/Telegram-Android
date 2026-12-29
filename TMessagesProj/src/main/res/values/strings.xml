@@ -12193,4 +12193,16 @@
     <string name="EnterpriseMissingFields">Enter your username and password.</string>
     <string name="EnterpriseDenied">Sign-in failed. Check your credentials and try again.</string>
     <string name="EnterpriseConnectionError">Could not connect. Check the address, certificate and network.</string>
+    <string name="OpxVerify">Enter your code</string>
+    <string name="OpxMail">Continue with email</string>
+    <string name="OpxPhone">Continue with phone</string>
+    <string name="OpxCode">Verification code</string>
+    <string name="OpxSent">Enter the six-digit code from %1$s within five minutes.</string>
+    <string name="OpxRegister">Sign in or create a community account on %1$s. New accounts receive a private sign-in identifier and a public username.</string>
+    <string name="OpxAddress">Email address</string>
+    <string name="OpxNumber">Phone with country code (+…)</string>
+    <string name="OpxCodeError">Invalid or expired code. Check the code or request a new one.</string>
+    <string name="OpxSendError">Could not send a code. Check the address or number and try again later.</string>
+    <string name="OpxOther">Other sign-in options</string>
+    <string name="OpxHome">Home</string>
 </resources>

@@ -121,5 +121,5 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)" = "$GITHUB_SHA"
           gh release create "openprojectx-$GITHUB_RUN_NUMBER" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "OpenProjectX Android build $GITHUB_RUN_NUMBER" \
-            --notes "Universal ARM64 pilot for community access keys and enterprise LDAP or OIDC. Includes server discovery, multiple account slots, private workspaces, threads, mentions and ntfy. New signing certificate. Build 14 and earlier cannot upgrade in place. Uninstalling clears local data and requires a new login. Requires an OpenProjectX server. Source commit $GITHUB_SHA." \
+            --notes "OpenProjectX 0.3.0 ARM64. Enterprise Home, channel membership, thread conversations and activity. Community email and phone codes when enabled by your server. Requires tg-rs 0.3.0 for the new features. Same signing identity as build 15. Source commit $GITHUB_SHA." \
             OpenProjectX-arm64-v8a.apk SHA256SUMS

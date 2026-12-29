@@ -240,7 +240,43 @@ public final class EnterpriseActivity extends BaseFragment {
         });
     }
 
-    private boolean community;
+    private boolean community, emailCodes, phoneCodes;
+    private void verification(String server,boolean email,String challenge) {
+        boolean verify=challenge!=null;
+        page(verify?R.string.OpxVerify:email?R.string.OpxMail:R.string.OpxPhone,
+            LocaleController.formatString(verify?R.string.OpxSent:R.string.OpxRegister,server),R.raw.utyan_passcode);
+        int version=screen;
+        EditText field=field(verify?R.string.OpxCode:email?R.string.OpxAddress:R.string.OpxNumber,
+            email?InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS:InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,20);
+        field.setSaveEnabled(false);
+        if(verify) field.setInputType(InputType.TYPE_CLASS_NUMBER);
+        else if(!email) field.setInputType(InputType.TYPE_CLASS_PHONE);
+        action(verify?R.string.EnterpriseSignIn:R.string.Continue,field,()->{
+            String input=field.getText().toString().trim();
+            if (input.isEmpty()) return;
+            submit.setEnabled(false);
+            submit.setLoading(true);
+            run(()->{
+                JSONObject payload=verify?new JSONObject().put("challenge",challenge).put("code",input)
+                    :new JSONObject().put("method",email?"email":"phone").put("address",input);
+                try {
+                    JSONObject result=json(http(server+"/v1/session/"+(verify?"verify":"code"),null,
+                        payload.toString().getBytes(StandardCharsets.UTF_8),"application/json",false));
+                    if(verify) enrolled(version,result);
+                    else {
+                        String ticket=result.getString("challenge");
+                        ui(version,()->verification(server,email,ticket));
+                    }
+                } catch(Notice failure) {
+                    ui(version,()->error(getString(verify?R.string.OpxCodeError:R.string.OpxSendError)));
+                }
+            });
+        });
+        panel.addView(link(panel.getContext(),R.string.OpxOther,()->directoryLogin(server)),
+            LayoutHelper.createLinear(WRAP_CONTENT,48,0,6,0,0));
+        AndroidUtilities.showKeyboard(field);
+    }
+
     private void directoryLogin(String server) {
         if (community) page(R.string.CommunityLogin,LocaleController.formatString(R.string.CommunityInfo, server),R.raw.utyan_passcode);
         else page(R.string.EnterpriseWorkTitle, LocaleController.formatString(R.string.EnterpriseWorkInfo, server), R.raw.utyan_passcode);
@@ -278,6 +314,8 @@ public final class EnterpriseActivity extends BaseFragment {
                 }
             });
         });
+        if (community && emailCodes) panel.addView(link(panel.getContext(),R.string.OpxMail,()->verification(server,true,null)),LayoutHelper.createLinear(WRAP_CONTENT,48));
+        if (community && phoneCodes) panel.addView(link(panel.getContext(),R.string.OpxPhone,()->verification(server,false,null)),LayoutHelper.createLinear(WRAP_CONTENT,48));
         changeServer();
         AndroidUtilities.showKeyboard(name);
     }
@@ -382,6 +420,8 @@ public final class EnterpriseActivity extends BaseFragment {
             if (community != "community".equals(config.optString("auth")))
                 throw new Notice("Inconsistent server profile.");
             if(version!=screen)return;
+            emailCodes=config.optBoolean("email_code");
+            phoneCodes=config.optBoolean("phone_code");
             files=config.optBoolean("files",false);
             String method=config.optString("auth","oidc");
             if (community || "ldap".equals(method)) {

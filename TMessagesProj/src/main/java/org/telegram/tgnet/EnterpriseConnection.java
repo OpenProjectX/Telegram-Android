@@ -529,6 +529,7 @@ public final class EnterpriseConnection {
             || request instanceof TLRPC.TL_messages_getDialogs
             || request instanceof TLRPC.TL_messages_getHistory
             || request instanceof TLRPC.TL_messages_search
+            || request instanceof TLRPC.TL_messages_deleteMessages
             || request instanceof TLRPC.TL_messages_editMessage
             || request instanceof TLRPC.TL_messages_sendReaction
             || request instanceof TLRPC.TL_messages_readHistory
