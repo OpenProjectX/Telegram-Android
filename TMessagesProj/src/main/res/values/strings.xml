@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="AppName">Telegram</string>
+    <string name="AppName">OPX Community</string>
     <string name="AppNameBeta">Telegram Beta</string>
     <string name="LanguageName">English</string>
     <string name="English">English</string>
@@ -173,11 +173,11 @@
     <string name="NoResultFoundFor">No results found for \"%s\".</string>
     <string name="NoResultFoundForTag">No results found for %s</string>
     <string name="NoResultFoundFor2">There were no results for \"%s\".\nTry a new search.</string>
-    <string name="NoChats">Welcome to Telegram</string>
+    <string name="NoChats">Find a colleague</string>
     <string name="RecentlyViewed">Recently viewed</string>
     <string name="RecentlyViewedHide">HIDE</string>
-    <string name="NoChatsHelp">Start messaging by tapping the pencil button in the bottom right corner.</string>
-    <string name="NoChatsContactsHelp">Start messaging by tapping the pencil button in the bottom right corner.</string>
+    <string name="NoChatsHelp">Open People or tap the pencil to start a work chat.</string>
+    <string name="NoChatsContactsHelp">Open People or tap the pencil to start a work chat.</string>
     <string name="WaitingForNetwork">Waiting for network...</string>
     <string name="Connecting">Connecting...</string>
     <string name="Connected">Connected</string>
@@ -12175,4 +12175,34 @@
     <string name="AdsInfoCompactLaunchTitle">Easy to Launch</string>
     <string name="AdsInfoCompactLaunchText">Anyone can launch ads — even with minimal budgets.</string>
     <string name="AdsInfoCompactButton">Launch your Ad</string>
+    <string name="EnterpriseServer">Messaging server</string>
+    <string name="EnterpriseUseServer">Use a custom server</string>
+    <string name="EnterpriseServerHint">Server address</string>
+    <string name="EnterpriseServerInfo">Enter the address of your community or work server.</string>
+    <string name="EnterprisePrivacy">The server operator can access messages and files. Never enter a Telegram login code here.</string>
+    <string name="CommunityLogin">Use an invitation key</string>
+    <string name="CommunityInfo">Use your username and access key for %1$s</string>
+    <string name="CommunityKey">Access key</string>
+    <string name="EnterpriseWorkTitle">Sign in to your organization</string>
+    <string name="EnterpriseWorkInfo">Use your work credentials for %1$s</string>
+    <string name="EnterpriseSignIn">Sign in</string>
+    <string name="EnterpriseChangeServer">Change server</string>
+    <string name="EnterpriseCheckServer">Connecting to %1$s…</string>
+    <string name="EnterpriseProviderInfo">Server: %1$s\nIdentity provider: %2$s</string>
+    <string name="EnterpriseBrowser">Open sign-in page</string>
+    <string name="EnterpriseMissingFields">Enter your username and password.</string>
+    <string name="EnterpriseDenied">Sign-in failed. Check your credentials and try again.</string>
+    <string name="EnterpriseConnectionError">Could not connect. Check the address, certificate and network.</string>
+    <string name="OpxVerify">Enter your code</string>
+    <string name="OpxMail">Continue with email</string>
+    <string name="OpxPhone">Continue with phone</string>
+    <string name="OpxCode">Verification code</string>
+    <string name="OpxSent">Enter the six-digit code from %1$s within five minutes.</string>
+    <string name="OpxRegister">Sign in or create a community account on %1$s. New accounts receive a private sign-in identifier and a public username.</string>
+    <string name="OpxAddress">Email address</string>
+    <string name="OpxNumber">Phone with country code (+…)</string>
+    <string name="OpxCodeError">Invalid or expired code. Check the code or request a new one.</string>
+    <string name="OpxSendError">Could not send a code. Check the address or number and try again later.</string>
+    <string name="OpxOther">Other sign-in options</string>
+    <string name="OpxHome">Home</string>
 </resources>

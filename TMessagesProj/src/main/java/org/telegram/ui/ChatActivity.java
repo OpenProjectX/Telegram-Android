@@ -14318,7 +14318,9 @@ public class ChatActivity extends BaseFragment implements
         return true;
     }
 
+    private final WorkFiles workFiles = new WorkFiles();
     private void openAttachMenu() {
+        if (getUserConfig().enterprise) { workFiles.show(this,dialog_id); return; }
         if (getParentActivity() == null || chatActivityEnterView != null && !TextUtils.isEmpty(chatActivityEnterView.getSlowModeTimer())) {
             return;
         }
@@ -21626,6 +21628,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
+        if (workFiles.result(this,requestCode,resultCode,data)) return;
         if (resultCode == Activity.RESULT_OK) {
             if (requestCode == 0 || requestCode == 2) {
                 createChatAttachView();

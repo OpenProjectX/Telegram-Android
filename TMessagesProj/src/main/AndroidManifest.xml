@@ -38,9 +38,6 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
-    <uses-permission android:name="android.permission.GET_ACCOUNTS" />
-    <uses-permission android:name="android.permission.READ_CONTACTS" />
-    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
     <uses-permission android:name="android.permission.MANAGE_ACCOUNTS"/>
     <uses-permission android:name="android.permission.READ_PROFILE"/>
     <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS"/>
@@ -94,9 +91,9 @@
 
     <application
         android:name="org.telegram.messenger.ApplicationLoader"
-        android:allowBackup="true"
-        android:restoreAnyVersion="true"
-        android:backupAgent=".BackupAgent"
+        android:allowBackup="false"
+
+
         android:hardwareAccelerated="true"
         android:largeHeap="true"
         android:theme="@style/Theme.TMessages.Start"
@@ -111,6 +108,8 @@
         android:enableOnBackInvokedCallback="true"
     >
 
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
         <!-- media3-session (1.11+) adds it so that Bluetooth on API 36/37 lists a
              MediaLibraryService app as a media player. Telegram has no MediaLibraryService. -->
         <activity
@@ -516,6 +515,14 @@
             android:exported="true"
             android:foregroundServiceType="mediaPlayback"
         />
+        <service android:name=".WorkRecovery"
+            android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".WorkWakeReceiver" android:exported="false" />
+        <service
+            android:name=".WorkSyncService"
+            android:process=":workpush"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <service
             android:name=".NotificationsService"
             android:enabled="true"

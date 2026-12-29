@@ -214,7 +214,8 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
             sortByName = SharedConfig.sortContactsByName;
         }
 
-        getContactsController().checkInviteText();
+        needPhonebook = false;
+        checkPermission = false;
         getContactsController().reloadContactsStatusesMaybe(false);
 
         additionNavigationBarHeight = hasMainTabs ? dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS) : 0;
@@ -760,7 +761,7 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
             }
         });
 
-        if (!createSecretChat && !returnAsResult) {
+        if (needPhonebook && !createSecretChat && !returnAsResult) {
             floatingButton = new FragmentFloatingButton(context, resourceProvider);
             contentView.addView(floatingButton, FragmentFloatingButton.createDefaultLayoutParams());
             floatingButton.setOnClickListener(v -> {

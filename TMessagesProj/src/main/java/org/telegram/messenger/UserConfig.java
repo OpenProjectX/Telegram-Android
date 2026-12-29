@@ -29,6 +29,7 @@ public class UserConfig extends BaseController {
     public final static int MAX_ACCOUNT_COUNT = 4;
 
     private final Object sync = new Object();
+    public volatile boolean enterprise;
     private volatile boolean configLoaded;
     private TLRPC.User currentUser;
     public boolean registeredForPush;
@@ -123,7 +124,7 @@ public class UserConfig extends BaseController {
     }
 
     public static int getMaxAccountCount() {
-        return hasPremiumOnAccounts() ? 5 : 3;
+        return 1;
     }
 
     public int getNewMessageId() {
@@ -144,7 +145,7 @@ public class UserConfig extends BaseController {
                 try {
                     SharedPreferences.Editor editor = getPreferences().edit();
                     if (currentAccount == 0) {
-                        editor.putInt("selectedAccount", selectedAccount);
+                        if (!getInstance(selectedAccount).enterprise) editor.putInt("selectedAccount", selectedAccount);
                     }
                     editor.putBoolean("registeredForPush", registeredForPush);
                     editor.putInt("lastSendMessageId", lastSendMessageId);
@@ -211,7 +212,8 @@ public class UserConfig extends BaseController {
                         editor.remove("tmpPassword");
                     }
 
-                    if (currentUser != null) {
+                    // A private session is memory-only. Never reload its user into a public DC.
+                    if (currentUser != null && !enterprise) {
                         if (withFile) {
                             SerializedData data = new SerializedData();
                             currentUser.serializeToStream(data);
@@ -363,19 +365,8 @@ public class UserConfig extends BaseController {
                 }
             }
 
-            string = preferences.getString("user", null);
-            if (string != null) {
-                byte[] bytes = Base64.decode(string, Base64.DEFAULT);
-                if (bytes != null) {
-                    SerializedData data = new SerializedData(bytes);
-                    currentUser = TLRPC.User.TLdeserialize(data, data.readInt32(false), false);
-                    data.cleanup();
-                }
-            }
-            if (currentUser != null) {
-                checkPremiumSelf(null, currentUser);
-                clientUserId = currentUser.id;
-            }
+            // Never restore a legacy personal Telegram identity into a work session.
+            syncContacts = false;
             configLoaded = true;
         }
     }
@@ -460,12 +451,14 @@ public class UserConfig extends BaseController {
     }
 
     public void clearConfig() {
+        if (enterprise) org.telegram.tgnet.EnterpriseConnection.logout(currentAccount);
         getPreferences().edit().clear().apply();
 
         sharingMyLocationUntil = 0;
         lastMyLocationShareTime = 0;
         currentUser = null;
         clientUserId = 0;
+        enterprise = false;
         registeredForPush = false;
         contactsSavedCount = 0;
         lastSendMessageId = -210000;

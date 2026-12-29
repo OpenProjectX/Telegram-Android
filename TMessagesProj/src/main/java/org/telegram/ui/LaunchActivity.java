@@ -1119,10 +1119,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private BaseFragment getClientNotActivatedFragment() {
-        if (LoginActivity.loadCurrentState(false, currentAccount).getInt("currentViewNum", 0) != 0) {
-            return new LoginActivity();
-        }
-        return new IntroActivity();
+        return new EnterpriseActivity();
     }
 
     public FireworksOverlay getFireworksOverlay() {
@@ -1232,6 +1229,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
         ConnectionsManager.getInstance(currentAccount).setAppPaused(true, false);
         UserConfig.selectedAccount = account;
+        getSharedPreferences("work-owner",0).edit().putInt("selected",account).apply();
         UserConfig.getInstance(0).saveConfig(false);
 
         checkCurrentAccount();
@@ -1291,7 +1289,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 layersActionBarLayout.rebuildLogout();
                 rightActionBarLayout.rebuildLogout();
             }
-            presentFragment(new IntroActivity().setOnLogout());
+            presentFragment(new EnterpriseActivity());
         }
     }
 
@@ -7234,6 +7232,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onResume() {
         super.onResume();
+        if (org.telegram.tgnet.EnterpriseConnection.recover()) {
+            org.telegram.messenger.WorkSyncService.start(this);
+        }
         WidgetMedia.onAppPaused(false);
         isResumed = true;
         PipCoordinator.getInstance().onActivityResume(this);

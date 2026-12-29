@@ -11321,7 +11321,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                 final TLRPC.Chat chat = accountInstance.getMessagesController().getChat(-dialog_id);
                 final TLRPC.ChatFull chatFull = accountInstance.getMessagesController().getChatFull(-dialog_id);
                 isChannel = ChatObject.isChannelAndNotMegaGroup(chat);
-                anonymously = !isChannel && ChatObject.getSendAsPeerId(chat, chatFull) == -dialog_id;
+                // Work groups always post as the authenticated employee, even if user and group IDs coincide.
+                anonymously = !accountInstance.getUserConfig().enterprise && !isChannel && ChatObject.getSendAsPeerId(chat, chatFull) == -dialog_id;
             }
             if (anonymously) {
                 messageEditText.setHintText(getString("SendAnonymously", R.string.SendAnonymously));

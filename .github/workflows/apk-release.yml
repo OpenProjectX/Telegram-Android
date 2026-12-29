@@ -1,0 +1,114 @@
+name: OpenProjectX Android release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a public GitHub release for this build
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'OpenProjectX/Telegram-Android' && github.ref == 'refs/heads/community'
+    timeout-minutes: 150
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: true
+          fetch-depth: 1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build dependencies
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          df -h .
+      - name: Assemble unsigned ARM64 APK
+        run: |
+          ./gradlew --no-daemon --max-workers=3 --console=plain --warn -Popenprojectx \
+            -PAPP_VERSION_CODE="$((100000 + GITHUB_RUN_NUMBER))" \
+            :TMessagesProj_App:assembleAfatRelease
+          apk=TMessagesProj_App/build/outputs/apk/afat/release/app.apk
+          test -s "$apk"
+          cp "$apk" unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-arm64
+          path: unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-arm64
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+      - name: Validate unsigned application
+        run: |
+          export PATH="$ANDROID_HOME/build-tools/36.0.0:$PATH"
+          aapt dump badging unsigned.apk > manifest.txt
+          grep -F "package: name='org.openprojectx.community'" manifest.txt
+          grep -F "native-code: 'arm64-v8a'" manifest.txt
+          if grep -E 'application-debuggable|application-testOnly' manifest.txt; then exit 1; fi
+          if grep -E 'android.permission.(READ_CONTACTS|WRITE_CONTACTS|GET_ACCOUNTS)' manifest.txt; then exit 1; fi
+          grep -F 'android.permission.POST_NOTIFICATIONS' manifest.txt
+          if apksigner verify unsigned.apk 2>/dev/null; then exit 1; fi
+          zipalign -c -P 16 4 unsigned.apk
+      - name: Sign and verify release certificate
+        env:
+          KEY_B64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+        run: |
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEY_B64" | base64 -d > "$key"
+          unset KEY_B64
+          export PATH="$ANDROID_HOME/build-tools/36.0.0:$PATH"
+          apk=Community-arm64-v8a.apk
+          apksigner sign --ks "$key" --ks-type PKCS12 --ks-key-alias openprojectx \
+            --ks-pass env:STORE_PASSWORD --out "$apk" unsigned.apk
+          unset STORE_PASSWORD
+          apksigner verify --print-certs "$apk" > certificate.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: f4ee663dbe8bbb8be5c8b275fc104035d2263cba0b370a687c5d94534715e5e0' certificate.txt
+          sha256sum "$apk" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-arm64
+          path: |
+            Community-arm64-v8a.apk
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+  release:
+    needs: sign
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-arm64
+      - name: Publish verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/community" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "community-$GITHUB_RUN_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --latest=false --target "$GITHUB_SHA" --title "OPX Community Android build $GITHUB_RUN_NUMBER" \
+            --notes "Community comparison build for https://community.openprojectx.org. Installs alongside OpenProjectX Messenger. ARM64. Upstream Telegram Android 13.4.6 with OpenProjectX enrollment and messaging support. Source $GITHUB_SHA." \
+            Community-arm64-v8a.apk SHA256SUMS

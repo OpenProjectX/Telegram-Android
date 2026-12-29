@@ -13,31 +13,26 @@ import androidx.annotation.NonNull;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 
-import java.util.Map;
+import org.telegram.tgnet.EnterpriseConnection;
 
 public class GcmPushListenerService extends FirebaseMessagingService {
-
-    @Override
-    public void onMessageReceived(RemoteMessage message) {
-        String from = message.getFrom();
-        Map<String, String> data = message.getData();
-        long time = message.getSentTime();
-
-        if (BuildVars.LOGS_ENABLED) {
-            FileLog.d("FCM received data: " + data + " from: " + from);
-        }
-
-        PushListenerController.processRemoteMessage(PushListenerController.PUSH_TYPE_FIREBASE, data.get("p"), time);
+    @Override public void onMessageReceived(@NonNull RemoteMessage message) {
+        if ("sync".equals(message.getData().get("work"))) wake();
     }
 
-    @Override
-    public void onNewToken(@NonNull String token) {
-        AndroidUtilities.runOnUIThread(() -> {
-            if (BuildVars.LOGS_ENABLED) {
-                FileLog.d("Refreshed FCM token: " + token);
-            }
+    @Override public void onDeletedMessages() { wake(); }
+
+    private void wake() {
+        AndroidUtilities.runOnUIThread(()->{
             ApplicationLoader.postInitApplication();
-            PushListenerController.sendRegistrationToServer(PushListenerController.PUSH_TYPE_FIREBASE, token);
+            if(EnterpriseConnection.recover()) WorkSyncService.start(this);
+        });
+    }
+
+    @Override public void onNewToken(@NonNull String token) {
+        AndroidUtilities.runOnUIThread(()->{
+            ApplicationLoader.postInitApplication();
+            EnterpriseConnection.registerPush();
         });
     }
 }

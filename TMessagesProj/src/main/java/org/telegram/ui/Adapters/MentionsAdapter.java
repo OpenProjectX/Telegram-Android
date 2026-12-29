@@ -951,7 +951,9 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
         return new ArrayList<>(seen.values());
     }
 
+    private int workMentionRevision;
     public void searchUsernameOrHashtag(CharSequence charSequence, int position, ArrayList<MessageObject> messageObjects, boolean usernameOnly, boolean forSearch) {
+        final int workRevision=++workMentionRevision;
         final String text = charSequence == null ? "" : charSequence.toString();
         TLRPC.Chat currentChat = chat;
         TLRPC.User currentUser = user;
@@ -1185,7 +1187,7 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
                 if (a == 0 || text.charAt(a - 1) == ' ' || text.charAt(a - 1) == '\n' || ch == ':') {
                     if (ch == '@') {
                         if (searchInDialogs || (needUsernames || needBotContext && a == 0)) {
-                            if (!searchInDialogs && info == null && a != 0) {
+                            if (!searchInDialogs && info == null && a != 0 && !org.telegram.tgnet.EnterpriseConnection.supportsTeams(currentAccount)) {
                                 lastText = text;
                                 lastPosition = position;
                                 messages = messageObjects;
@@ -1267,6 +1269,30 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
             final LongSparseArray<TLRPC.User> newResultsHashMap = new LongSparseArray<>();
             final LongSparseArray<TLObject> newMap = new LongSparseArray<>();
 
+            if (dialog_id<0 && org.telegram.tgnet.EnterpriseConnection.supportsTeams(currentAccount)) {
+                long peer=dialog_id;
+                org.telegram.messenger.AndroidUtilities.runOnUIThread(()->{
+                    if (workRevision!=workMentionRevision) return;
+                    org.json.JSONObject q=new org.json.JSONObject();
+                    try { q.put("op","team").put("action","members").put("peer",peer).put("q",usernameString); }
+                    catch(org.json.JSONException invalid){return;}
+                    org.telegram.tgnet.EnterpriseConnection.work(currentAccount,q,response->{
+                        if (workRevision!=workMentionRevision || dialog_id!=peer) return;
+                        org.json.JSONArray rows=response==null?null:response.optJSONArray("items");
+                        for(int i=0;rows!=null && i<rows.length() && newResult.size()<20;i++){
+                            org.json.JSONObject row=rows.optJSONObject(i);
+                            if(row==null || row.optString("handle").isEmpty()) continue;
+                            TLRPC.TL_user member=new TLRPC.TL_user();
+                            member.flags=11; member.id=row.optLong("id"); member.first_name=row.optString("name");
+                            member.username=row.optString("handle");
+                            if(member.id==org.telegram.messenger.UserConfig.getInstance(currentAccount).getClientUserId()) continue;
+                            newResult.add(member); newMap.put(member.id,member);
+                        }
+                        showUsersResult(newResult,newMap,true);
+                    });
+                },180);
+                return;
+            }
             final ArrayList<TLRPC.TL_topPeer> bots = new ArrayList<>();
             bots.addAll(MediaDataController.getInstance(currentAccount).inlineBots);
 

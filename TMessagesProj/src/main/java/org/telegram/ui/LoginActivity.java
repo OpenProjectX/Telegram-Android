@@ -554,9 +554,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     @Override
     public boolean onFragmentCreate() {
-        getNotificationCenter().addWeakObserver(this, NotificationCenter.didUpdateConnectionState);
-        getNotificationCenter().addWeakObserver(this, NotificationCenter.newSuggestionsAvailable);
-        return super.onFragmentCreate();
+        // No phone, QR or Telegram recovery flow is available in this build.
+        return false;
     }
 
     private Space statusBarSpacer;
@@ -3413,6 +3412,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         @Override
         public void onShow() {
             super.onShow();
+            // This screen also offers work login. Only request phone permissions on phone submission.
+            checkShowPermissions = false;
             fillNumber();
             if (syncContactsBox != null) {
                 syncContactsBox.setChecked(syncContacts, false);
