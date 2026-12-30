@@ -39,7 +39,7 @@ public final class EnterpriseConnection {
     private final long expires;
     private final WorkSession wire;
     private boolean files;
-    private volatile boolean allowGroups;
+    private volatile boolean allowGroups, apps;
     private final WorkUploads uploads;
     static final ExecutorService transfers = Executors.newFixedThreadPool(2);
     private static final ExecutorService listener = Executors.newFixedThreadPool(UserConfig.MAX_ACCOUNT_COUNT);
@@ -286,6 +286,11 @@ public final class EnterpriseConnection {
         } finally { h.disconnect(); }
     }
 
+    public static boolean hasApps(int slot) {
+        EnterpriseConnection c=accounts.get(slot);
+        return c!=null && c.account==slot && c.apps;
+    }
+
     public static boolean canCreateGroups(int slot) {
         EnterpriseConnection c=accounts.get(slot);
         return c!=null && c.account==slot && c.allowGroups;
@@ -308,6 +313,7 @@ public final class EnterpriseConnection {
                 return;
             }
             teams=policy.optBoolean("workspaces");
+            apps=policy.optBoolean("bots");
             allowGroups=policy.optBoolean("create_groups");
             ntfyAvailable=policy.optBoolean("ntfy");
             firebaseAvailable=policy.optBoolean("firebase")
@@ -532,6 +538,7 @@ public final class EnterpriseConnection {
             || request instanceof TLRPC.TL_messages_deleteMessages
             || request instanceof TLRPC.TL_messages_editMessage
             || request instanceof TLRPC.TL_messages_sendReaction
+            || request instanceof TLRPC.TL_messages_getBotCallbackAnswer
             || request instanceof TLRPC.TL_messages_readHistory
             || request instanceof TLRPC.TL_messages_sendMessage
             || request instanceof TLRPC.TL_updates_getState

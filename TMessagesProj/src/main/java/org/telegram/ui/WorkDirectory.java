@@ -115,6 +115,7 @@ public final class WorkDirectory extends UniversalFragment {
         if (query.isEmpty()) {
             if (EnterpriseConnection.canCreateGroups(currentAccount)) items.add(UItem.asButton(-2,R.drawable.outline_groups_24,creating ? (space?"Create workspace (":"Create group (")+selected.size()+")" : "New group"));
             if (!creating) {
+                if (EnterpriseConnection.hasApps(currentAccount)) items.add(UItem.asButton(-10,"Applications"));
                 items.add(UItem.asButton(-5,"Accounts",android.net.Uri.parse(EnterpriseConnection.serverFor(currentAccount)==null?"":EnterpriseConnection.serverFor(currentAccount)).getAuthority()));
                 if (teams()) {
                     items.add(UItem.asButton(-6,"Threads"));
@@ -244,6 +245,7 @@ public final class WorkDirectory extends UniversalFragment {
         } else if (id==-3) departments();
         else if (id==-4) load(true);
         else if (id==-5) accounts();
+        else if (id==-10) presentFragment(new Applications());
         else if (id==-9) activity("browse",0,0);
         else if (id==-6) activity("threads",0,0);
         else if (id==-7) activity("mentions",0,0);
@@ -286,6 +288,125 @@ public final class WorkDirectory extends UniversalFragment {
 
     private void activity(String op,long peer,int root) {
         presentFragment(new TeamPage(op,peer,root,"",false,false));
+    }
+
+    /** Only actions granted by the server are offered. Recheck every action server-side. */
+    public static final class Applications extends UniversalFragment {
+        private final ArrayList<JSONObject> rows = new ArrayList<>();
+        private int generation;
+        private boolean busy, failed, register, more;
+        private long cursor;
+
+        @Override protected CharSequence getTitle() { return "Applications"; }
+        @Override public void onResume() { super.onResume(); if (!busy) load("list",0,""); }
+        @Override public void onFragmentDestroy() { generation++; super.onFragmentDestroy(); }
+
+        private void load(String action, long bot, String value) {
+            if (busy || listView == null) return;
+            busy = true;
+            int version = ++generation;
+            JSONObject query = request("apps","action",action,"bot",bot,"value",value);
+            EnterpriseConnection.work(currentAccount,query,result -> {
+                if (version != generation || isFinishing() || listView == null) return;
+                busy = false;
+                failed = result == null;
+                if (!failed) {
+                    if (result.has("token")) {
+                        EditText secret = new EditText(getContext());
+                        secret.setText(result.optString("token"));
+                        secret.setSingleLine(true);
+                        secret.setTextColor(getThemedColor(org.telegram.ui.ActionBar.Theme.key_dialogTextBlack));
+                        secret.setKeyListener(null);
+                        secret.setTextIsSelectable(true);
+                        AlertDialog dialog = new AlertDialog.Builder(getContext()).setTitle("Save your bot token")
+                            .setMessage("Shown once. Anyone with this token can control the bot. Store it securely.")
+                            .setView(secret).setPositiveButton("Done",null).create();
+                        dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+                        showDialog(dialog);
+                    }
+                    if (!action.equals("list")) {
+                        load("list",0,"");
+                        if (action.equals("install") && result.optBoolean("installed")) openChat(bot,result.optString("name"));
+                        return;
+                    }
+                    if (bot == 0) rows.clear();
+                    register = result.optBoolean("register");
+                    more = result.optBoolean("more");
+                    JSONArray items = result.optJSONArray("items");
+                    if (items != null) for (int i=0;i<items.length();i++) {
+                        JSONObject row = items.optJSONObject(i);
+                        rows.add(row);
+                        cursor = row.optLong("id");
+                    }
+                }
+                listView.adapter.update(true);
+            });
+        }
+
+        private void openChat(long id,String name) {
+            TLRPC.TL_user bot = new TLRPC.TL_user();
+            bot.id=id; bot.first_name=name; bot.flags=3 | (1<<14); bot.bot=true; bot.bot_info_version=1;
+            getMessagesController().putUser(bot,false);
+            Bundle args=new Bundle();
+            args.putLong("user_id",id);
+            presentFragment(new ChatActivity(args));
+        }
+
+        @Override protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+            if (failed) items.add(UItem.asButton(-1,"Request failed. Refresh applications"));
+            if (register) items.add(UItem.asButton(-2,"Register a bot"));
+            for (int i=0;i<rows.size();i++) {
+                JSONObject row=rows.get(i);
+                items.add(UItem.asButton(i+1,row.optString("name"),row.optString("status")));
+            }
+            if (more) items.add(UItem.asButton(-3,"Load more"));
+            if (rows.isEmpty() && !failed) items.add(UItem.asShadow(busy?"Loading…":"No applications available"));
+        }
+
+        @Override protected void onClick(UItem item, View view, int position, float x, float y) {
+            if (busy) return;
+            if (item.id == -1 || item.id == -3) { load("list",item.id == -3 ? cursor : 0,""); return; }
+            if (item.id == -2) {
+                EditText input = new EditText(getContext());
+                input.setHint("Example: buildbot");
+                input.setSingleLine(true);
+                input.setTextColor(getThemedColor(org.telegram.ui.ActionBar.Theme.key_dialogTextBlack));
+                showDialog(new AlertDialog.Builder(getContext()).setTitle("Register a bot")
+                    .setMessage("Use 5–32 letters, numbers or underscores. Start with a letter and end with bot.")
+                    .setView(input).setPositiveButton("Register",(d,w)->load("register",0,input.getText().toString().trim()))
+                    .setNegativeButton("Cancel",null).create());
+                return;
+            }
+            if (item.id < 1 || item.id > rows.size()) return;
+            JSONObject row = rows.get(item.id-1);
+            long id=row.optLong("id");
+            String name=row.optString("name");
+            if (row.has("requester")) {
+                showDialog(new AlertDialog.Builder(getContext()).setTitle("Access request")
+                    .setMessage(row.optString("requester")+" requests access to "+name)
+                    .setPositiveButton("Approve",(d,w)->load("approve",id,row.optString("user")))
+                    .setNegativeButton("Reject",(d,w)->load("reject",id,row.optString("user"))).create());
+                return;
+            }
+            ArrayList<String> labels=new ArrayList<>(), actions=new ArrayList<>();
+            if (row.optBoolean("installed")) {
+                labels.add("Open chat"); actions.add("open");
+                labels.add("Stop bot"); actions.add("stop");
+            } else if (!row.optBoolean("pending")) {
+                labels.add(row.optBoolean("approval")?"Request access":"Start bot"); actions.add("install");
+            }
+            if (row.optBoolean("owner")) { labels.add("Replace API token"); actions.add("rotate"); }
+            showDialog(new AlertDialog.Builder(getContext()).setTitle(name)
+                .setItems(labels.toArray(new String[0]),(d,i)-> {
+                    String action=actions.get(i);
+                    if (action.equals("open")) { openChat(id,name); return; }
+                    String info=action.equals("rotate")?"The previous token and webhook will stop working.":
+                        action.equals("stop")?"Stop messages and notifications from this bot?":
+                        "This service will receive your account ID, name and messages you send to it. "+row.optString("scopes");
+                    showDialog(new AlertDialog.Builder(getContext()).setTitle(labels.get(i)).setMessage(info)
+                        .setPositiveButton("Continue",(dialog,w)->load(action,id,"")).setNegativeButton("Cancel",null).create());
+                }).setNegativeButton("Close",null).create());
+        }
     }
 
     public static final class TeamPage extends UniversalFragment {
