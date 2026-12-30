@@ -38,7 +38,7 @@ public final class EnterpriseConnection {
     private final String token;
     private final long expires;
     private final WorkSession wire;
-    private boolean files;
+    private volatile boolean files;
     private volatile boolean allowGroups, apps;
     private final WorkUploads uploads;
     static final ExecutorService transfers = Executors.newFixedThreadPool(2);
@@ -132,6 +132,22 @@ public final class EnterpriseConnection {
     private void start() {
         org.telegram.messenger.WorkRecovery.schedule(true);
         if (files) uploads.resume();
+        else transfers.execute(() -> {
+            // Older enrollments may predate the server enabling attachment storage.
+            // Refresh public capabilities without sending a bearer or replacing the vault.
+            if (!live()) return;
+            try {
+                JSONObject config = new JSONObject(new String(post("/v1/config", null), "UTF-8"));
+                if (config.optBoolean("files")) AndroidUtilities.runOnUIThread(() -> {
+                    if (live() && !files) {
+                        files = true;
+                        uploads.resume();
+                    }
+                });
+            } catch (Exception unavailable) {
+                // The existing enrollment and chat sync remain usable offline.
+            }
+        });
         discoverPush();
         AndroidUtilities.runOnUIThread(this::poll, 1000);
     }
