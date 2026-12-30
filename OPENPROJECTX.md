@@ -18,6 +18,12 @@ In a community, enter an exact username and long press a result to save a contac
 See the [server guide](https://github.com/OpenProjectX/tg-rs/blob/master/docs/universal.md)
 for server roles, capabilities and deployment limits.
 
+## Applications on tg-rs 0.4.0
+
+Open Home or People → Applications on a server advertising bot support. Start a community bot or request access to a managed application. After approval, open the bot chat and send /start. Replies and inline keyboards use Telegram's chat cells. Use Shared files for attachments. Stop bot withdraws access to future messages. Existing chat history remains.
+
+Community members and enterprise application administrators can register bots. Store the token when shown. Replacing a token also clears the webhook. Configure third-party clients with the [Bot API endpoints and scope guide](https://github.com/OpenProjectX/tg-rs/blob/master/docs/0.4.md). The service receives your ID, name, username when available and messages sent to it.
+
 ## ARM64 APK
 
 Run **OpenProjectX Android release** under Actions on master. Ordinary runs provide a signed APK and SHA256SUMS in the signed-arm64 artifact for 14 days. Enable **Publish a public GitHub release** when dispatching the workflow to create the release and tag. The signing and publishing jobs do not run Gradle. Keep ANDROID_SIGNING_KEY_BASE64 and ANDROID_SIGNING_PASSWORD in the fork's repository secrets. Back up the PKCS12 keystore, alias openprojectx, and password securely before rotating or replacing credentials. Android updates require the same signing key.

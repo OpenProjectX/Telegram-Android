@@ -343,6 +343,10 @@ public final class WorkDirectory extends UniversalFragment {
             });
         }
 
+        @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
+            return false;
+        }
+
         private void openChat(long id,String name) {
             TLRPC.TL_user bot = new TLRPC.TL_user();
             bot.id=id; bot.first_name=name; bot.flags=3 | (1<<14); bot.bot=true; bot.bot_info_version=1;
@@ -386,6 +390,12 @@ public final class WorkDirectory extends UniversalFragment {
                     .setMessage(row.optString("requester")+" requests access to "+name)
                     .setPositiveButton("Approve",(d,w)->load("approve",id,row.optString("user")))
                     .setNegativeButton("Reject",(d,w)->load("reject",id,row.optString("user"))).create());
+                return;
+            }
+            if (row.optBoolean("pending") && !row.optBoolean("owner")) {
+                showDialog(new AlertDialog.Builder(getContext()).setTitle(name)
+                    .setMessage("Your request is waiting for administrator approval.")
+                    .setPositiveButton("OK",null).create());
                 return;
             }
             ArrayList<String> labels=new ArrayList<>(), actions=new ArrayList<>();
